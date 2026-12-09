@@ -1,0 +1,187 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#e0201c"/><stop offset="0.5" stop-color="#7a0c2a"/><stop offset="1" stop-color="#e0201c"/>
+    </linearGradient>
+    <linearGradient id="orange" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff9a1a"/><stop offset="1" stop-color="#e05a00"/>
+    </linearGradient>
+    <linearGradient id="yellow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#f7b500"/><stop offset="0.5" stop-color="#fff04a"/><stop offset="1" stop-color="#f7b500"/>
+    </linearGradient>
+    <linearGradient id="green" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0d7a3e"/><stop offset="0.5" stop-color="#5fd88a"/><stop offset="1" stop-color="#0d7a3e"/>
+    </linearGradient>
+    <linearGradient id="dome" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7d8ce0"/><stop offset="0.6" stop-color="#3048b0"/><stop offset="1" stop-color="#9fb0e8"/>
+    </linearGradient>
+    <linearGradient id="vinyl" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#050505"/><stop offset="0.5" stop-color="#555"/><stop offset="1" stop-color="#050505"/>
+    </linearGradient>
+    <linearGradient id="lightbar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff6a8"/><stop offset="1" stop-color="#f5b800"/>
+    </linearGradient>
+    <linearGradient id="chromeV" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff"/><stop offset="0.45" stop-color="#a8a8a8"/><stop offset="0.55" stop-color="#707070"/><stop offset="1" stop-color="#e8e8e8"/>
+    </linearGradient>
+    <linearGradient id="chromeH" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#8a8a8a"/><stop offset="0.5" stop-color="#ffffff"/><stop offset="1" stop-color="#8a8a8a"/>
+    </linearGradient>
+    <linearGradient id="tube" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#c8461c"/><stop offset="0.5" stop-color="#ffc090"/><stop offset="1" stop-color="#c8461c"/>
+    </linearGradient>
+    <linearGradient id="cream" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffbe8"/><stop offset="1" stop-color="#cdbb8a"/>
+    </linearGradient>
+    <linearGradient id="wood" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#4a2f10"/><stop offset="0.5" stop-color="#8a6428"/><stop offset="1" stop-color="#4a2f10"/>
+    </linearGradient>
+    <clipPath id="panel"><rect x="6" y="112" width="500" height="390" rx="12"/></clipPath>
+    <clipPath id="grillClip"><rect x="204" y="360" width="104" height="130"/></clipPath>
+  </defs>
+
+  <!-- black backdrop with sunburst rays -->
+  <rect x="6" y="112" width="500" height="390" rx="12" fill="#0a0a0a"/>
+  <g clip-path="url(#panel)">
+        <path d="M256 330 L-298 -379 L-490 -173 Z" fill="#ffe600"/>
+    <path d="M256 330 L1002 -173 L810 -379 Z" fill="#ffe600"/>
+    <path d="M256 330 L-600 52 L-643 361 Z" fill="#f0a868"/>
+    <path d="M256 330 L1155 361 L1112 52 Z" fill="#f0a868"/>
+    <path d="M256 330 L-600 608 L-472 859 Z" fill="#ffe600"/>
+    <path d="M256 330 L984 859 L1112 608 Z" fill="#ffe600"/>
+  </g>
+
+  <!-- cabinet arches -->
+  <g stroke="#1a1a1a" stroke-width="3" stroke-linejoin="round">
+    <path d="M146 500 L78 200 A178 178 0 0 1 434 200 L366 500 Z" fill="url(#red)"/>
+    <path d="M158 500 L100 202 A156 156 0 0 1 412 202 L354 500 Z" fill="url(#orange)"/>
+    <path d="M170 500 L120 230 L392 230 L342 500 Z" fill="url(#yellow)"/>
+    <path d="M182 500 L138 230 L374 230 L330 500 Z" fill="url(#green)"/>
+    <path d="M194 500 L156 230 L356 230 L318 500 Z" fill="url(#wood)"/>
+  </g>
+
+  <!-- dome with record stacks -->
+  <path d="M120 236 V204 A136 136 0 0 1 392 204 V236 Z" fill="url(#dome)" stroke="#1a1a1a" stroke-width="4"/>
+  <g>
+    <rect x="140" y="184" width="96" height="50" rx="5" fill="url(#vinyl)" stroke="#111" stroke-width="2"/>
+    <path d="M143 193 H233" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M143 199 H233" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M143 205 H233" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M143 211 H233" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M143 217 H233" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M143 223 H233" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M143 229 H233" stroke="#8a8a8a" stroke-width="1.6"/>
+    <rect x="276" y="184" width="96" height="50" rx="5" fill="url(#vinyl)" stroke="#111" stroke-width="2"/>
+    <path d="M279 193 H369" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M279 199 H369" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M279 205 H369" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M279 211 H369" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M279 217 H369" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M279 223 H369" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M279 229 H369" stroke="#8a8a8a" stroke-width="1.6"/>
+    <rect x="212" y="150" width="88" height="84" rx="5" fill="url(#vinyl)" stroke="#111" stroke-width="2"/>
+    <path d="M215 159 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 165 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 171 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 177 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 183 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 189 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 195 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 201 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 207 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 213 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 219 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+    <path d="M215 225 H297" stroke="#8a8a8a" stroke-width="1.6"/>
+  </g>
+
+  <!-- top scroll ornaments -->
+  <g transform="translate(178 44) scale(1 1)" fill="url(#chromeV)" stroke="#1a1a1a" stroke-width="2.5" stroke-linejoin="round"><path d="M-40 14 C-36 -6 -14 -16 6 -10 C22 -5 30 8 22 18 C16 25 4 22 6 14 C8 8 16 10 14 14 C26 4 8 -8 -8 -2 C-20 3 -24 12 -22 20 Z"/><path d="M-38 18 C-20 10 0 14 26 22 L24 28 C0 22 -20 20 -40 26 Z"/></g>
+  <g transform="translate(334 44) scale(-1 1)" fill="url(#chromeV)" stroke="#1a1a1a" stroke-width="2.5" stroke-linejoin="round"><path d="M-40 14 C-36 -6 -14 -16 6 -10 C22 -5 30 8 22 18 C16 25 4 22 6 14 C8 8 16 10 14 14 C26 4 8 -8 -8 -2 C-20 3 -24 12 -22 20 Z"/><path d="M-38 18 C-20 10 0 14 26 22 L24 28 C0 22 -20 20 -40 26 Z"/></g>
+
+  <!-- shoulder chrome grilles -->
+  <rect x="84" y="238" width="56" height="12" rx="3" fill="url(#chromeV)" stroke="#222" stroke-width="1.5"/>
+  <path d="M93.3 240 V248" stroke="#333" stroke-width="1.5"/>
+  <path d="M102.7 240 V248" stroke="#333" stroke-width="1.5"/>
+  <path d="M112.0 240 V248" stroke="#333" stroke-width="1.5"/>
+  <path d="M121.3 240 V248" stroke="#333" stroke-width="1.5"/>
+  <path d="M130.7 240 V248" stroke="#333" stroke-width="1.5"/>
+  <rect x="84" y="253" width="56" height="12" rx="3" fill="url(#chromeV)" stroke="#222" stroke-width="1.5"/>
+  <path d="M93.3 255 V263" stroke="#333" stroke-width="1.5"/>
+  <path d="M102.7 255 V263" stroke="#333" stroke-width="1.5"/>
+  <path d="M112.0 255 V263" stroke="#333" stroke-width="1.5"/>
+  <path d="M121.3 255 V263" stroke="#333" stroke-width="1.5"/>
+  <path d="M130.7 255 V263" stroke="#333" stroke-width="1.5"/>
+  <rect x="84" y="268" width="56" height="12" rx="3" fill="url(#chromeV)" stroke="#222" stroke-width="1.5"/>
+  <path d="M93.3 270 V278" stroke="#333" stroke-width="1.5"/>
+  <path d="M102.7 270 V278" stroke="#333" stroke-width="1.5"/>
+  <path d="M112.0 270 V278" stroke="#333" stroke-width="1.5"/>
+  <path d="M121.3 270 V278" stroke="#333" stroke-width="1.5"/>
+  <path d="M130.7 270 V278" stroke="#333" stroke-width="1.5"/>
+  <rect x="372" y="238" width="56" height="12" rx="3" fill="url(#chromeV)" stroke="#222" stroke-width="1.5"/>
+  <path d="M381.3 240 V248" stroke="#333" stroke-width="1.5"/>
+  <path d="M390.7 240 V248" stroke="#333" stroke-width="1.5"/>
+  <path d="M400.0 240 V248" stroke="#333" stroke-width="1.5"/>
+  <path d="M409.3 240 V248" stroke="#333" stroke-width="1.5"/>
+  <path d="M418.7 240 V248" stroke="#333" stroke-width="1.5"/>
+  <rect x="372" y="253" width="56" height="12" rx="3" fill="url(#chromeV)" stroke="#222" stroke-width="1.5"/>
+  <path d="M381.3 255 V263" stroke="#333" stroke-width="1.5"/>
+  <path d="M390.7 255 V263" stroke="#333" stroke-width="1.5"/>
+  <path d="M400.0 255 V263" stroke="#333" stroke-width="1.5"/>
+  <path d="M409.3 255 V263" stroke="#333" stroke-width="1.5"/>
+  <path d="M418.7 255 V263" stroke="#333" stroke-width="1.5"/>
+  <rect x="372" y="268" width="56" height="12" rx="3" fill="url(#chromeV)" stroke="#222" stroke-width="1.5"/>
+  <path d="M381.3 270 V278" stroke="#333" stroke-width="1.5"/>
+  <path d="M390.7 270 V278" stroke="#333" stroke-width="1.5"/>
+  <path d="M400.0 270 V278" stroke="#333" stroke-width="1.5"/>
+  <path d="M409.3 270 V278" stroke="#333" stroke-width="1.5"/>
+  <path d="M418.7 270 V278" stroke="#333" stroke-width="1.5"/>
+
+  <!-- striped light bar -->
+  <rect x="140" y="236" width="232" height="52" fill="url(#lightbar)" stroke="#1a1a1a" stroke-width="3"/>
+  <g stroke="#e08a00" stroke-width="1.6">
+    <path d="M142 246 H370 M142 254 H370 M142 262 H370 M142 270 H370 M142 278 H370"/>
+  </g>
+  <g fill="url(#chromeH)" stroke="#1a1a1a" stroke-width="2">
+    <rect x="160" y="234" width="9" height="56" rx="3"/>
+    <rect x="210" y="234" width="9" height="56" rx="3"/>
+    <rect x="293" y="234" width="9" height="56" rx="3"/>
+    <rect x="343" y="234" width="9" height="56" rx="3"/>
+  </g>
+
+  <!-- buttons and indicator light -->
+  <g stroke="#1a1a1a" stroke-width="1.5">
+    <rect x="164" y="304" width="9" height="9" fill="#fff4c0"/>
+    <rect x="176" y="304" width="9" height="9" fill="#fff4c0"/>
+    <rect x="164" y="316" width="9" height="9" fill="#fff4c0"/>
+    <rect x="176" y="316" width="9" height="9" fill="#202020"/>
+    <rect x="330" y="306" width="18" height="16" rx="3" fill="#3fd0a0"/>
+  </g>
+
+  <!-- chrome nameplate with the W -->
+  <rect x="190" y="296" width="132" height="54" rx="22" fill="url(#chromeV)" stroke="#1a1a1a" stroke-width="3"/>
+  <path d="M206 304 H230 V309 H225 L234 334 L247 304 H265 L278 334 L287 309 H282 V304 H306 V309 H300 L285 344 H270 L256 316 L242 344 H227 L212 309 H206 Z"
+        fill="#d4102a" stroke="#4a0008" stroke-width="2.5" stroke-linejoin="round"/>
+
+  <!-- tube lights -->
+  <g stroke="#1a1a1a" stroke-width="2.5">
+    <rect x="170" y="360" width="28" height="132" rx="10" fill="url(#tube)"/>
+    <rect x="314" y="360" width="28" height="132" rx="10" fill="url(#tube)"/>
+  </g>
+
+  <!-- lattice grille -->
+  <rect x="204" y="360" width="104" height="130" fill="url(#cream)" stroke="#1a1a1a" stroke-width="3"/>
+  <g clip-path="url(#grillClip)">
+    <path d="M48 360 L178 490 M178 360 L48 490 M74 360 L204 490 M204 360 L74 490 M100 360 L230 490 M230 360 L100 490 M126 360 L256 490 M256 360 L126 490 M152 360 L282 490 M282 360 L152 490 M178 360 L308 490 M308 360 L178 490 M204 360 L334 490 M334 360 L204 490 M230 360 L360 490 M360 360 L230 490 M256 360 L386 490 M386 360 L256 490 M282 360 L412 490 M412 360 L282 490 M308 360 L438 490 M438 360 L308 490 M334 360 L464 490 M464 360 L334 490 M360 360 L490 490 M490 360 L360 490 M386 360 L516 490 M516 360 L386 490" stroke="#6a6a6a" stroke-width="7" fill="none"/>
+    <path d="M48 360 L178 490 M178 360 L48 490 M74 360 L204 490 M204 360 L74 490 M100 360 L230 490 M230 360 L100 490 M126 360 L256 490 M256 360 L126 490 M152 360 L282 490 M282 360 L152 490 M178 360 L308 490 M308 360 L178 490 M204 360 L334 490 M334 360 L204 490 M230 360 L360 490 M360 360 L230 490 M256 360 L386 490 M386 360 L256 490 M282 360 L412 490 M412 360 L282 490 M308 360 L438 490 M438 360 L308 490 M334 360 L464 490 M464 360 L334 490 M360 360 L490 490 M490 360 L360 490 M386 360 L516 490 M516 360 L386 490" stroke="#e8e8e8" stroke-width="3" fill="none"/>
+  </g>
+
+  <!-- bottom ornament -->
+  <g stroke="#1a1a1a" stroke-width="2.5" fill="url(#chromeV)">
+    <path d="M214 492 C214 470 230 462 240 470 C232 472 228 480 232 492 Z"/>
+    <path d="M298 492 C298 470 282 462 272 470 C280 472 284 480 280 492 Z"/>
+    <ellipse cx="256" cy="476" rx="19" ry="16"/>
+  </g>
+
+  <!-- base -->
+  <rect x="140" y="488" width="232" height="14" rx="3" fill="url(#chromeH)" stroke="#1a1a1a" stroke-width="2.5"/>
+</svg>

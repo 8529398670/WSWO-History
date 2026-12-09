@@ -2969,6 +2969,8 @@ Accounts matching a name
 
 | Method | Path | Summary | Who may call |
 |---|---|---|---|
+| GET | [`/api/owner/history/export/history.db`](#get-apiownerhistoryexporthistorydb) | Download the whole archive | browser session only, the owner |
+| POST | [`/api/owner/history/import`](#post-apiownerhistoryimport) | Merge a history file into the archive | browser session only, the owner |
 | GET | [`/api/owner/jobs`](#get-apiownerjobs) | Background jobs | browser session only, the owner |
 | POST | [`/api/owner/jobs/{name}/run`](#post-apiownerjobsnamerun) | Run a job now | browser session only, the owner |
 | GET | [`/api/owner/logs/days`](#get-apiownerlogsdays) | The days on record | browser session only, the owner |
@@ -2990,6 +2992,50 @@ Accounts matching a name
 | POST | [`/api/owner/streaming`](#post-apiownerstreaming) | Set streaming service keys | browser session only, the owner |
 | POST | [`/api/owner/users/{user_id}/password-access`](#post-apiownerusersuser_idpassword-access) | Allow or block an account's password | browser session only, the owner |
 | POST | [`/api/portal/owner-login-link`](#post-apiportalowner-login-link) | A login link for the owner, for ProjectPortal | API key only, admins |
+
+### GET /api/owner/history/export/history.db
+
+Download the whole archive
+
+A consistent copy of the archive, safe while the feed is being read. Import it on another server with POST /api/owner/history/import.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, the owner |
+| Errors | 404, 429, 503 |
+
+**Reply 200**: history.db: every play and every streaming-service match, as one SQLite file
+
+Text, as `application/vnd.sqlite3`.
+
+### POST /api/owner/history/import
+
+Merge a history file into the archive
+
+Merges an uploaded history.db (this app's or the original app's) or an "Every play" CSV into the archive. Plays already here are kept as they are and never duplicated; a streaming-service match fills only a track that has none. The upload is deleted afterwards. Upload the file first with POST /api/files, its pieces, and .../finish.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, the owner |
+| Errors | 400, 403, 404, 409, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `fileId` | string | yes | 1 to 100 characters | The uploaded file to import, from POST /api/files once finished. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `added` | integer | yes |  | Plays this archive did not have, now added. |
+| `kind` | string | yes | one of `sqlite`, `csv` | What the file was: a history.db, or an "Every play" CSV. |
+| `links` | integer | yes |  | Streaming-service matches filled in for tracks that had none. |
+| `plays` | integer | yes |  | Plays in the file. |
+| `skipped` | integer | yes |  | Plays already here, or rows that were not a play; left as they are. |
+| `total` | integer | yes |  | Plays in the archive now. |
 
 ### GET /api/owner/jobs
 

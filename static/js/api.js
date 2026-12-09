@@ -322,6 +322,9 @@ const Api = {
   streaming()                  { return this.request( "/api/owner/streaming" ); },
   saveStreaming( service , fields ) { return this.post( "/api/owner/streaming" , { service: service , fields: fields } ); },
 
+  // Import / export (owner only): an uploaded file merged into the archive.
+  importHistory( fileId )      { return this.post( "/api/owner/history/import" , { fileId: fileId } ); },
+
   // "?a=1&b=2" from the fields that have a value, or "" when none do.
   query( fields ) {
     const params = new URLSearchParams();

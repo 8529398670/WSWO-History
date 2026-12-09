@@ -85,6 +85,7 @@
             <a class="nav-link" href="/admin/webhooks" data-nav="webhooks"><i class="bi bi-broadcast" aria-hidden="true"></i><span data-i18n="nav.webhooks"></span></a>
             <a class="nav-link" href="/admin/settings" data-nav="settings"><i class="bi bi-sliders" aria-hidden="true"></i><span data-i18n="nav.settings"></span></a>
             <a class="nav-link" href="/admin/streaming" data-nav="streaming"><i class="bi bi-boombox" aria-hidden="true"></i><span data-i18n="nav.streaming"></span></a>
+            <a class="nav-link" href="/admin/import-export" data-nav="transfer"><i class="bi bi-arrow-down-up" aria-hidden="true"></i><span data-i18n="nav.transfer"></span></a>
           </div>
           <p id="sidebar-version" class="sidebar-version" hidden></p>
         </nav>
@@ -1529,6 +1530,49 @@
           <p class="view-description" data-i18n="streaming.description"></p>
           <div id="streaming-cards" class="d-flex flex-column gap-3"></div>
         </section>
+
+        <!-- Owner only: the archive out as one file, and a file merged in. See transfer.js. -->
+        <section class="view" data-view="transfer" data-path="/admin/import-export" id="transfer-panel" data-no-track hidden>
+          <h2 class="view-title" data-i18n="transfer.heading"></h2>
+          <p class="view-description" data-i18n="transfer.description"></p>
+
+          <section class="card">
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="transfer.export_heading"></h3>
+              <p class="text-body-secondary" data-i18n="transfer.export_description"></p>
+              <p id="transfer-counts" class="small text-body-secondary"></p>
+              <div class="d-flex flex-wrap align-items-center gap-2">
+                <a id="transfer-dl-db" class="btn btn-primary d-inline-flex align-items-center justify-content-center gap-2" href="/api/owner/history/export/history.db" download>
+                  <i class="bi bi-database-down" aria-hidden="true"></i><span data-i18n="transfer.dl_db"></span>
+                </a>
+                <a class="btn btn-outline-secondary d-inline-flex align-items-center justify-content-center gap-2" href="/api/history/export/history.csv" download>
+                  <i class="bi bi-filetype-csv" aria-hidden="true"></i><span data-i18n="transfer.dl_csv"></span>
+                </a>
+              </div>
+            </div>
+          </section>
+
+          <section class="card" data-write>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="transfer.import_heading"></h3>
+              <p class="text-body-secondary" data-i18n="transfer.import_description"></p>
+              <div class="row"><div class="col-md-8 col-xl-6">
+                <label for="transfer-input" class="form-label" data-i18n="transfer.import_label"></label>
+                <input id="transfer-input" class="form-control" type="file" accept=".db,.sqlite,.sqlite3,.csv" aria-describedby="transfer-input-help" />
+                <div id="transfer-input-help" class="form-text" data-i18n="transfer.import_help"></div>
+                <button id="transfer-import" type="button" class="btn btn-primary mt-3 d-inline-flex align-items-center gap-2" disabled>
+                  <i class="bi bi-database-up" aria-hidden="true"></i><span data-i18n="transfer.import_button"></span>
+                </button>
+                <div id="transfer-progress-box" class="mt-3" hidden>
+                  <div id="transfer-progress-text" class="small text-body-secondary mb-1 text-break" aria-live="polite"></div>
+                  <progress id="transfer-progress" class="w-100" max="1" aria-labelledby="transfer-progress-text"></progress>
+                </div>
+              </div></div>
+              <div id="transfer-result" class="alert alert-success mt-3 mb-0" role="status" hidden></div>
+              <div id="transfer-problem" class="alert alert-danger mt-3 mb-0" role="alert" hidden></div>
+            </div>
+          </section>
+        </section>
       </section>
     </main>
   </div>
@@ -1634,6 +1678,7 @@
   <script src="/js/history.js"></script>
   <script src="/js/playlists.js"></script>
   <script src="/js/streaming.js"></script>
+  <script src="/js/transfer.js"></script>
   <script src="/js/fresh.js"></script>
   <script src="/js/live.js"></script>
   <script src="/js/app.js"></script>

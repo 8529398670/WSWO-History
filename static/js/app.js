@@ -223,6 +223,7 @@ const App = {
       loading.push( Webhooks.init( me ) );
       loading.push( Settings.init( me ) );
       loading.push( Streaming.init( me ) );
+      Transfer.init( me );
       const version = I18n.get( "nav.version" );
       if ( version !== "" ) {
         Dom.text( Dom.get( "sidebar-version" ) , version.replace( "{version}" , me.version ) );

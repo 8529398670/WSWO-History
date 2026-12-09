@@ -12767,6 +12767,153 @@
         ]
       }
     },
+    "/api/owner/history/export/history.db": {
+      "get": {
+        "description": "A consistent copy of the archive, safe while the feed is being read. Import it on another server with POST /api/owner/history/import.",
+        "operationId": "get_api_owner_history_export_history_db",
+        "responses": {
+          "200": {
+            "content": {
+              "application/vnd.sqlite3": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "history.db: every play and every streaming-service match, as one SQLite file"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download the whole archive",
+        "tags": [
+          "Owner"
+        ],
+        "x-required-role": "owner"
+      }
+    },
+    "/api/owner/history/import": {
+      "post": {
+        "description": "Merges an uploaded history.db (this app's or the original app's) or an \"Every play\" CSV into the archive. Plays already here are kept as they are and never duplicated; a streaming-service match fills only a track that has none. The upload is deleted afterwards. Upload the file first with POST /api/files, its pieces, and .../finish.",
+        "operationId": "post_api_owner_history_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "fileId": {
+                    "description": "The uploaded file to import, from POST /api/files once finished.",
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fileId"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "added": {
+                      "description": "Plays this archive did not have, now added.",
+                      "type": "integer"
+                    },
+                    "kind": {
+                      "description": "What the file was: a history.db, or an \"Every play\" CSV.",
+                      "enum": [
+                        "sqlite",
+                        "csv"
+                      ],
+                      "type": "string"
+                    },
+                    "links": {
+                      "description": "Streaming-service matches filled in for tracks that had none.",
+                      "type": "integer"
+                    },
+                    "plays": {
+                      "description": "Plays in the file.",
+                      "type": "integer"
+                    },
+                    "skipped": {
+                      "description": "Plays already here, or rows that were not a play; left as they are.",
+                      "type": "integer"
+                    },
+                    "total": {
+                      "description": "Plays in the archive now.",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "added",
+                    "kind",
+                    "links",
+                    "plays",
+                    "skipped",
+                    "total"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Merge a history file into the archive",
+        "tags": [
+          "Owner"
+        ],
+        "x-required-role": "owner"
+      }
+    },
     "/api/owner/jobs": {
       "get": {
         "operationId": "get_api_owner_jobs",

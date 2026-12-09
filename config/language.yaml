@@ -48,6 +48,7 @@ nav:
   webhooks: "Webhooks"
   settings: "Settings"
   streaming: "Streaming services"
+  transfer: "Import / export"
 
 # Short confirmations shown as a toast at the bottom of the screen.
 ui:
@@ -1177,3 +1178,25 @@ link_style:
   url_title: "Open on the web"
   url_text: "Uses https links. They still open the app where it is installed, and fall back to the website where it is not."
   note: "This applies to tracks matched to a service. A track that is not matched yet links to that service's search page, which is always an https link."
+
+transfer:
+  heading: "Import / export"
+  description: "Move the play history between servers. Only you, the owner, can see this."
+  export_heading: "Export"
+  export_description: "Download the whole archive as one history.db file: every play and every streaming-service match. Import it on another server to bring it all across."
+  counts: "The archive holds {plays} plays of {tracks} tracks."
+  dl_db: "Download history.db"
+  dl_csv: "Every play (CSV)"
+  import_heading: "Import"
+  import_description: "Merge a history file into this archive. Nothing here is replaced: plays already in the archive are kept and never duplicated, and only the plays it lacks are added. Streaming-service matches fill in tracks that have none yet."
+  import_label: "History file"
+  import_help: "A history.db from this app or the original one, or the \"Every play\" CSV export from the History screen."
+  import_button: "Import"
+  confirm: "Merge {name} into the play history? Plays already here are kept; new ones are added."
+  uploading: "Uploading {name}: {done} of {size}"
+  merging: "Merging into the archive. This can take a minute for a large file."
+  result: "{kind}: {plays} plays in the file. {added} added, {skipped} already here. {links} streaming matches filled in. The archive now holds {total} plays."
+  kind_sqlite: "history.db"
+  kind_csv: "CSV"
+  failed: "The import did not finish:"
+  files_off: "Importing needs file uploads, which are switched off (files.enabled in the settings)."

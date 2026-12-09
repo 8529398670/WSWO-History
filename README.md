@@ -23,6 +23,11 @@ template (Starlette + uvicorn, SQLite, link-based login).
 - **Builds playlists.** With a listener's one-time OAuth grant
   (`scripts/run.sh manage authorize spotify|youtube`), playlists can be written
   into their account.
+- **Moves between servers.** The owner's Import / export screen
+  (`/admin/import-export`) downloads the whole archive as one `history.db`, and
+  merges a `history.db` (this app's or the original's) or an "Every play" CSV
+  into the archive. The merge only adds plays that are missing, so it never
+  duplicates or replaces what a server has already logged.
 - **Login required for everything.** There is no public signup: the owner hands
   out login links or invite links.
 

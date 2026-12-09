@@ -1,0 +1,913 @@
+/*
+  Bootstrap 5 (/vendor/bootstrap.min.css) does the layout, components and
+  utilities. This file is only what Bootstrap does not: this app's colors,
+  the sidebar shell, and a few touch-friendliness rules. Reach for a utility
+  class in the markup before adding a rule here.
+
+  Light is the default and stays the default. Dark is Bootstrap's opt-in
+  <html data-bs-theme="dark">, set only by theme.js when someone picks it --
+  never prefers-color-scheme, so the app looks the same for everyone unless
+  they deliberately switch.
+
+  Colors: every theme sets the --app-* tokens as inline variables on <html>,
+  worked out from its few colors in theme.js, with any it overrides. The values below are the Light
+  and Dark themes, for a page that loads before or without it. --app-accent is
+  the main color, for what you can press; --app-second says where you are.
+  --app-bg, --app-surface and --app-nested are the page, a card, and a card
+  inside a card, and --app-chrome the sidebar. --app-bar is the navbar across
+  the top, with --app-bar-text and the quieter --app-bar-muted on it: the
+  sidebar's ground and the page's words, unless a theme gives the bar its own
+  (OSU's scarlet, WSU's green or gold). --app-row-odd and --app-row-even
+  are a table's alternating rows: the card and a tint of --app-second, unless
+  a theme picks its own (each built-in one does).
+
+  The block after them hands them on to Bootstrap's own variables. Bootstrap
+  compiles some colors straight into components (.btn-primary, focus rings),
+  so those are re-pointed explicitly further down.
+*/
+
+:root {
+  --app-text: #212529;
+  --app-accent: #1f5fd6;
+  --app-accent-fg: #ffffff;
+  --app-accent-text: #1f5fd6;
+  --app-second: #0b7a75;
+  --app-second-fg: #ffffff;
+  --app-second-text: #0b7a75;
+  --app-link: #1f5fd6;
+  --app-nav-link: #1f5fd6;
+  --app-bg: #eff4f5;
+  --app-surface: #fbfdfd;
+  --app-nested: #eaf3f3;
+  --app-chrome: #e7f2f1;
+  --app-bar: #e7f2f1;
+  --app-bar-text: #212529;
+  --app-bar-muted: #646b6d;
+  --app-row-odd: #fbfdfd;
+  --app-row-even: #edf2fb;
+  --app-info: #d9ebea;
+  --app-info-border: #8fc2c0;
+  --app-border: #cfd2d3;
+  /* The other buttons: fill, label on it, and the outline's label (theme.js variants). */
+  --app-btn-secondary: #6c7f80;
+  --app-btn-secondary-fg: #0b0d10;
+  --app-btn-secondary-text: #667778;
+  --app-btn-success: #1a8264;
+  --app-btn-success-fg: #ffffff;
+  --app-btn-success-text: #1a8264;
+  --app-btn-danger: #c53a56;
+  --app-btn-danger-fg: #ffffff;
+  --app-btn-danger-text: #c53a56;
+  --app-btn-warning: #e4b520;
+  --app-btn-warning-fg: #0b0d10;
+  --app-btn-warning-text: #8d7014;
+  --app-btn-info: #0b7a75;
+  --app-btn-info-fg: #ffffff;
+  --app-btn-info-text: #0b7a75;
+  --app-btn-light: #e0eced;
+  --app-btn-light-fg: #0b0d10;
+  --app-btn-light-text: #707677;
+  --app-btn-dark: #1e2f32;
+  --app-btn-dark-fg: #ffffff;
+  --app-btn-dark-text: #1e2f32;
+  /* Every button's shape (theme.js buttonChoices). */
+  --app-btn-radius: 0.75rem;
+  --app-btn-weight: 400;
+  --app-btn-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 3px 8px rgba(0, 0, 0, 0.14);
+  --app-btn-image: none;
+  --app-btn-transform: none;
+  --app-btn-spacing: normal;
+  --app-sidebar-width: 15rem;
+  --app-navbar-height: 4rem;
+}
+
+:root[data-bs-theme="dark"] {
+  --app-text: #dee2e6;
+  --app-accent: #6ea0ff;
+  --app-accent-fg: #0b0d10;
+  --app-accent-text: #6ea0ff;
+  --app-second: #5fd3c4;
+  --app-second-fg: #0b0d10;
+  --app-second-text: #5fd3c4;
+  --app-link: #6ea0ff;
+  --app-nav-link: #6ea0ff;
+  --app-bg: #13191b;
+  --app-surface: #1a1f24;
+  --app-nested: #1f2c2f;
+  --app-chrome: #202e31;
+  --app-bar: #202e31;
+  --app-bar-text: #dee2e6;
+  --app-bar-muted: #969ea1;
+  --app-row-odd: #1a1f24;
+  --app-row-even: #222b38;
+  --app-info: #24383a;
+  --app-info-border: #39706c;
+  --app-border: #41464b;
+  --app-btn-secondary: #859a9c;
+  --app-btn-secondary-fg: #0b0d10;
+  --app-btn-secondary-text: #859a9c;
+  --app-btn-success: #45bb8e;
+  --app-btn-success-fg: #0b0d10;
+  --app-btn-success-text: #45bb8e;
+  --app-btn-danger: #e07186;
+  --app-btn-danger-fg: #0b0d10;
+  --app-btn-danger-text: #e07186;
+  --app-btn-warning: #eec851;
+  --app-btn-warning-fg: #0b0d10;
+  --app-btn-warning-text: #eec851;
+  --app-btn-info: #5fd3c4;
+  --app-btn-info-fg: #0b0d10;
+  --app-btn-info-text: #5fd3c4;
+  --app-btn-light: #e9f5f5;
+  --app-btn-light-fg: #0b0d10;
+  --app-btn-light-text: #e9f5f5;
+  --app-btn-dark: #283a3c;
+  --app-btn-dark-fg: #ffffff;
+  --app-btn-dark-text: #7e898a;
+}
+
+/* Both selectors, because Bootstrap sets these on [data-bs-theme=dark] too. */
+:root, :root[data-bs-theme="dark"], .theme-preview[data-bs-theme] {
+  --bs-body-color: var(--app-text);
+  --bs-primary: var(--app-accent);
+  --bs-link-color: var(--app-link);
+  --bs-link-hover-color: color-mix(in srgb, var(--app-link) 80%, var(--bs-body-color));
+  --bs-body-bg: var(--app-bg);
+  --bs-border-color: var(--app-border);
+  --bs-border-color-translucent: var(--app-border);
+}
+
+/*
+  Shape, depth, space and motion: the tokens every rule below and every new
+  page uses, so no page invents its own corner, shadow or gap. The look is
+  soft: round corners, shadows tinted with the theme's second color rather
+  than grey, and short, gentle movement. app.look style2 swaps in the style2
+  values (the [data-look="style2"] block below). references/ui.md has the
+  rules.
+
+  Bootstrap's own radius and shadow variables are pointed at them, so its
+  inputs, cards, modals and dropdowns follow too. Buttons keep their own
+  corners, which a theme sets (--app-btn-radius).
+*/
+:root, :root[data-bs-theme="dark"] {
+  --app-space-1: 0.25rem;
+  --app-space-2: 0.5rem;
+  --app-space-3: 0.75rem;
+  --app-space-4: 1rem;
+  --app-space-5: 1.5rem;
+  --app-space-6: 2rem;
+  --app-space-7: 3rem;
+  --app-radius-sm: 0.625rem;
+  --app-radius: 1rem;
+  --app-radius-lg: 1.5rem;
+  --app-radius-pill: 50rem;
+  --app-shadow-sm: 0 1px 2px rgba(24, 18, 32, 0.05);
+  --app-shadow: 0 1px 2px rgba(24, 18, 32, 0.04), 0 6px 18px color-mix(in srgb, var(--app-second) 12%, transparent);
+  --app-shadow-lg: 0 2px 6px rgba(24, 18, 32, 0.06), 0 16px 40px color-mix(in srgb, var(--app-second) 18%, transparent);
+  --app-duration: 180ms;
+  --app-ease: cubic-bezier(0.2, 0.8, 0.3, 1);
+  --bs-border-radius: var(--app-radius-sm);
+  --bs-border-radius-sm: calc(var(--app-radius-sm) * 0.7);
+  --bs-border-radius-lg: var(--app-radius);
+  --bs-border-radius-xl: var(--app-radius-lg);
+  --bs-border-radius-pill: var(--app-radius-pill);
+  --bs-box-shadow-sm: var(--app-shadow-sm);
+  --bs-box-shadow: var(--app-shadow);
+  --bs-box-shadow-lg: var(--app-shadow-lg);
+}
+:root[data-bs-theme="dark"] {
+  --app-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --app-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 6px 18px rgba(0, 0, 0, 0.25);
+  --app-shadow-lg: 0 2px 6px rgba(0, 0, 0, 0.35), 0 16px 40px rgba(0, 0, 0, 0.35);
+}
+/* app.look style2 (server/brand sets data-look from it). */
+:root[data-look="style2"] {
+  --app-radius-sm: 0.375rem;
+  --app-radius: 0.5rem;
+  --app-radius-lg: 0.75rem;
+  --app-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --app-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.06);
+  --app-shadow-lg: 0 4px 12px rgba(15, 23, 42, 0.08), 0 12px 32px rgba(15, 23, 42, 0.08);
+  --app-duration: 150ms;
+  --app-ease: cubic-bezier(0.2, 0, 0, 1);
+}
+:root[data-look="style2"][data-bs-theme="dark"] {
+  --app-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.2);
+  --app-shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.35), 0 12px 32px rgba(0, 0, 0, 0.3);
+}
+
+/* Bootstrap draws links from an -rgb triple, which a hex token cannot fill. */
+a:not([class]) { color: var(--app-link); }
+a:not([class]):hover { color: var(--bs-link-hover-color); }
+
+.btn-primary {
+  --bs-btn-color: var(--app-accent-fg);
+  --bs-btn-bg: var(--app-accent);
+  --bs-btn-border-color: var(--app-accent);
+  --bs-btn-hover-color: var(--app-accent-fg);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--app-accent) 85%, #000);
+  --bs-btn-hover-border-color: color-mix(in srgb, var(--app-accent) 85%, #000);
+  --bs-btn-active-color: var(--app-accent-fg);
+  --bs-btn-active-bg: color-mix(in srgb, var(--app-accent) 75%, #000);
+  --bs-btn-active-border-color: color-mix(in srgb, var(--app-accent) 75%, #000);
+  --bs-btn-disabled-color: var(--app-accent-fg);
+  --bs-btn-disabled-bg: var(--app-accent);
+  --bs-btn-disabled-border-color: var(--app-accent);
+}
+/* The outline's label and border are the accent made readable on a card
+   (accentText), which a dark theme's deep accent may not be. */
+.btn-outline-primary {
+  --bs-btn-color: var(--app-accent-text);
+  --bs-btn-border-color: var(--app-accent-text);
+  --bs-btn-hover-color: var(--app-accent-fg);
+  --bs-btn-hover-bg: var(--app-accent);
+  --bs-btn-hover-border-color: var(--app-accent);
+  --bs-btn-active-color: var(--app-accent-fg);
+  --bs-btn-active-bg: var(--app-accent);
+  --bs-btn-active-border-color: var(--app-accent);
+}
+/* The rest of Bootstrap's buttons, in the theme's colors: each fill is worked
+   out from the theme in theme.js (derived), kept readable, and can be set by
+   hand on the Appearance screen. secondary's outline is the row-button grey
+   below and keeps its own rules. */
+.btn-secondary {
+  --bs-btn-color: var(--app-btn-secondary-fg); --bs-btn-bg: var(--app-btn-secondary); --bs-btn-border-color: var(--app-btn-secondary);
+  --bs-btn-hover-color: var(--app-btn-secondary-fg); --bs-btn-hover-bg: color-mix(in srgb, var(--app-btn-secondary) 85%, #000); --bs-btn-hover-border-color: color-mix(in srgb, var(--app-btn-secondary) 85%, #000);
+  --bs-btn-active-color: var(--app-btn-secondary-fg); --bs-btn-active-bg: color-mix(in srgb, var(--app-btn-secondary) 75%, #000); --bs-btn-active-border-color: color-mix(in srgb, var(--app-btn-secondary) 75%, #000);
+  --bs-btn-disabled-color: var(--app-btn-secondary-fg); --bs-btn-disabled-bg: var(--app-btn-secondary); --bs-btn-disabled-border-color: var(--app-btn-secondary);
+}
+.btn-success {
+  --bs-btn-color: var(--app-btn-success-fg); --bs-btn-bg: var(--app-btn-success); --bs-btn-border-color: var(--app-btn-success);
+  --bs-btn-hover-color: var(--app-btn-success-fg); --bs-btn-hover-bg: color-mix(in srgb, var(--app-btn-success) 85%, #000); --bs-btn-hover-border-color: color-mix(in srgb, var(--app-btn-success) 85%, #000);
+  --bs-btn-active-color: var(--app-btn-success-fg); --bs-btn-active-bg: color-mix(in srgb, var(--app-btn-success) 75%, #000); --bs-btn-active-border-color: color-mix(in srgb, var(--app-btn-success) 75%, #000);
+  --bs-btn-disabled-color: var(--app-btn-success-fg); --bs-btn-disabled-bg: var(--app-btn-success); --bs-btn-disabled-border-color: var(--app-btn-success);
+}
+.btn-outline-success {
+  --bs-btn-color: var(--app-btn-success-text); --bs-btn-border-color: var(--app-btn-success-text);
+  --bs-btn-hover-color: var(--app-btn-success-fg); --bs-btn-hover-bg: var(--app-btn-success); --bs-btn-hover-border-color: var(--app-btn-success);
+  --bs-btn-active-color: var(--app-btn-success-fg); --bs-btn-active-bg: var(--app-btn-success); --bs-btn-active-border-color: var(--app-btn-success);
+  --bs-btn-disabled-color: var(--app-btn-success-text); --bs-btn-disabled-border-color: var(--app-btn-success-text);
+}
+.btn-danger {
+  --bs-btn-color: var(--app-btn-danger-fg); --bs-btn-bg: var(--app-btn-danger); --bs-btn-border-color: var(--app-btn-danger);
+  --bs-btn-hover-color: var(--app-btn-danger-fg); --bs-btn-hover-bg: color-mix(in srgb, var(--app-btn-danger) 85%, #000); --bs-btn-hover-border-color: color-mix(in srgb, var(--app-btn-danger) 85%, #000);
+  --bs-btn-active-color: var(--app-btn-danger-fg); --bs-btn-active-bg: color-mix(in srgb, var(--app-btn-danger) 75%, #000); --bs-btn-active-border-color: color-mix(in srgb, var(--app-btn-danger) 75%, #000);
+  --bs-btn-disabled-color: var(--app-btn-danger-fg); --bs-btn-disabled-bg: var(--app-btn-danger); --bs-btn-disabled-border-color: var(--app-btn-danger);
+}
+.btn-outline-danger {
+  --bs-btn-color: var(--app-btn-danger-text); --bs-btn-border-color: var(--app-btn-danger-text);
+  --bs-btn-hover-color: var(--app-btn-danger-fg); --bs-btn-hover-bg: var(--app-btn-danger); --bs-btn-hover-border-color: var(--app-btn-danger);
+  --bs-btn-active-color: var(--app-btn-danger-fg); --bs-btn-active-bg: var(--app-btn-danger); --bs-btn-active-border-color: var(--app-btn-danger);
+  --bs-btn-disabled-color: var(--app-btn-danger-text); --bs-btn-disabled-border-color: var(--app-btn-danger-text);
+}
+.btn-warning {
+  --bs-btn-color: var(--app-btn-warning-fg); --bs-btn-bg: var(--app-btn-warning); --bs-btn-border-color: var(--app-btn-warning);
+  --bs-btn-hover-color: var(--app-btn-warning-fg); --bs-btn-hover-bg: color-mix(in srgb, var(--app-btn-warning) 85%, #000); --bs-btn-hover-border-color: color-mix(in srgb, var(--app-btn-warning) 85%, #000);
+  --bs-btn-active-color: var(--app-btn-warning-fg); --bs-btn-active-bg: color-mix(in srgb, var(--app-btn-warning) 75%, #000); --bs-btn-active-border-color: color-mix(in srgb, var(--app-btn-warning) 75%, #000);
+  --bs-btn-disabled-color: var(--app-btn-warning-fg); --bs-btn-disabled-bg: var(--app-btn-warning); --bs-btn-disabled-border-color: var(--app-btn-warning);
+}
+.btn-outline-warning {
+  --bs-btn-color: var(--app-btn-warning-text); --bs-btn-border-color: var(--app-btn-warning-text);
+  --bs-btn-hover-color: var(--app-btn-warning-fg); --bs-btn-hover-bg: var(--app-btn-warning); --bs-btn-hover-border-color: var(--app-btn-warning);
+  --bs-btn-active-color: var(--app-btn-warning-fg); --bs-btn-active-bg: var(--app-btn-warning); --bs-btn-active-border-color: var(--app-btn-warning);
+  --bs-btn-disabled-color: var(--app-btn-warning-text); --bs-btn-disabled-border-color: var(--app-btn-warning-text);
+}
+.btn-info {
+  --bs-btn-color: var(--app-btn-info-fg); --bs-btn-bg: var(--app-btn-info); --bs-btn-border-color: var(--app-btn-info);
+  --bs-btn-hover-color: var(--app-btn-info-fg); --bs-btn-hover-bg: color-mix(in srgb, var(--app-btn-info) 85%, #000); --bs-btn-hover-border-color: color-mix(in srgb, var(--app-btn-info) 85%, #000);
+  --bs-btn-active-color: var(--app-btn-info-fg); --bs-btn-active-bg: color-mix(in srgb, var(--app-btn-info) 75%, #000); --bs-btn-active-border-color: color-mix(in srgb, var(--app-btn-info) 75%, #000);
+  --bs-btn-disabled-color: var(--app-btn-info-fg); --bs-btn-disabled-bg: var(--app-btn-info); --bs-btn-disabled-border-color: var(--app-btn-info);
+}
+.btn-outline-info {
+  --bs-btn-color: var(--app-btn-info-text); --bs-btn-border-color: var(--app-btn-info-text);
+  --bs-btn-hover-color: var(--app-btn-info-fg); --bs-btn-hover-bg: var(--app-btn-info); --bs-btn-hover-border-color: var(--app-btn-info);
+  --bs-btn-active-color: var(--app-btn-info-fg); --bs-btn-active-bg: var(--app-btn-info); --bs-btn-active-border-color: var(--app-btn-info);
+  --bs-btn-disabled-color: var(--app-btn-info-text); --bs-btn-disabled-border-color: var(--app-btn-info-text);
+}
+.btn-light {
+  --bs-btn-color: var(--app-btn-light-fg); --bs-btn-bg: var(--app-btn-light); --bs-btn-border-color: var(--app-btn-light);
+  --bs-btn-hover-color: var(--app-btn-light-fg); --bs-btn-hover-bg: color-mix(in srgb, var(--app-btn-light) 85%, #000); --bs-btn-hover-border-color: color-mix(in srgb, var(--app-btn-light) 85%, #000);
+  --bs-btn-active-color: var(--app-btn-light-fg); --bs-btn-active-bg: color-mix(in srgb, var(--app-btn-light) 75%, #000); --bs-btn-active-border-color: color-mix(in srgb, var(--app-btn-light) 75%, #000);
+  --bs-btn-disabled-color: var(--app-btn-light-fg); --bs-btn-disabled-bg: var(--app-btn-light); --bs-btn-disabled-border-color: var(--app-btn-light);
+}
+.btn-outline-light {
+  --bs-btn-color: var(--app-btn-light-text); --bs-btn-border-color: var(--app-btn-light-text);
+  --bs-btn-hover-color: var(--app-btn-light-fg); --bs-btn-hover-bg: var(--app-btn-light); --bs-btn-hover-border-color: var(--app-btn-light);
+  --bs-btn-active-color: var(--app-btn-light-fg); --bs-btn-active-bg: var(--app-btn-light); --bs-btn-active-border-color: var(--app-btn-light);
+  --bs-btn-disabled-color: var(--app-btn-light-text); --bs-btn-disabled-border-color: var(--app-btn-light-text);
+}
+.btn-dark {
+  --bs-btn-color: var(--app-btn-dark-fg); --bs-btn-bg: var(--app-btn-dark); --bs-btn-border-color: var(--app-btn-dark);
+  --bs-btn-hover-color: var(--app-btn-dark-fg); --bs-btn-hover-bg: color-mix(in srgb, var(--app-btn-dark) 85%, #000); --bs-btn-hover-border-color: color-mix(in srgb, var(--app-btn-dark) 85%, #000);
+  --bs-btn-active-color: var(--app-btn-dark-fg); --bs-btn-active-bg: color-mix(in srgb, var(--app-btn-dark) 75%, #000); --bs-btn-active-border-color: color-mix(in srgb, var(--app-btn-dark) 75%, #000);
+  --bs-btn-disabled-color: var(--app-btn-dark-fg); --bs-btn-disabled-bg: var(--app-btn-dark); --bs-btn-disabled-border-color: var(--app-btn-dark);
+}
+.btn-outline-dark {
+  --bs-btn-color: var(--app-btn-dark-text); --bs-btn-border-color: var(--app-btn-dark-text);
+  --bs-btn-hover-color: var(--app-btn-dark-fg); --bs-btn-hover-bg: var(--app-btn-dark); --bs-btn-hover-border-color: var(--app-btn-dark);
+  --bs-btn-active-color: var(--app-btn-dark-fg); --bs-btn-active-bg: var(--app-btn-dark); --bs-btn-active-border-color: var(--app-btn-dark);
+  --bs-btn-disabled-color: var(--app-btn-dark-text); --bs-btn-disabled-border-color: var(--app-btn-dark-text);
+}
+/* Every button's shape, from the theme: corners, weight, depth and case. The
+   small and large sizes keep Bootstrap's proportions to the normal one. A
+   focused button shows its focus ring in place of the shadow (Bootstrap). */
+.btn {
+  --bs-btn-border-radius: var(--app-btn-radius);
+  --bs-btn-font-weight: var(--app-btn-weight);
+  text-transform: var(--app-btn-transform);
+  letter-spacing: var(--app-btn-spacing);
+  box-shadow: var(--app-btn-shadow);
+}
+.btn-sm, .btn-group-sm > .btn { --bs-btn-border-radius: calc(var(--app-btn-radius) * 0.67); }
+.btn-lg, .btn-group-lg > .btn { --bs-btn-border-radius: calc(var(--app-btn-radius) * 1.33); }
+/* The sheen is for filled buttons; an outline or link button stays clear. */
+.btn:not([class*="btn-outline-"]):not(.btn-link):not(.btn-close):not(.app-icon-button) { background-image: var(--app-btn-image); }
+.btn-link, .app-icon-button { box-shadow: none; text-transform: none; letter-spacing: normal; }
+.btn { --bs-btn-focus-box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--app-accent) 40%, transparent); }
+.form-control:focus, .form-select:focus {
+  border-color: color-mix(in srgb, var(--app-accent) 50%, var(--app-border));
+  box-shadow: 0 0 0 0.25rem color-mix(in srgb, var(--app-accent) 25%, transparent);
+}
+.nav-pills {
+  --bs-nav-pills-link-active-bg: var(--app-second);
+  --bs-nav-pills-link-active-color: var(--app-second-fg);
+  --bs-nav-link-color: var(--app-nav-link);
+  --bs-nav-link-hover-color: var(--app-nav-link);
+}
+.card { --bs-card-bg: var(--app-surface); --bs-card-border-color: var(--app-border); }
+.offcanvas-lg { --bs-offcanvas-bg: var(--app-chrome); }
+/* The bar across the top, and everything on it in the bar's own words. */
+.app-navbar {
+  --bs-navbar-color: var(--app-bar-text);
+  --bs-navbar-hover-color: var(--app-bar-text);
+  --bs-navbar-active-color: var(--app-bar-text);
+  --bs-navbar-brand-color: var(--app-bar-text);
+  --bs-navbar-brand-hover-color: var(--app-bar-text);
+  --bs-nav-link-color: var(--app-bar-text);
+  --bs-nav-link-hover-color: var(--app-bar-text);
+  color: var(--app-bar-text);
+  background: var(--app-bar);
+}
+.app-navbar .navbar-text { color: var(--app-bar-muted); }
+.app-navbar a:not(.btn):not(.dropdown-item) { color: var(--app-bar-text); }
+/* !important: Bootstrap clears this at wide widths, also with !important. */
+.app-sidebar { background-color: var(--app-chrome) !important; }
+
+/* The second color: where you are, and what is being said. */
+.card-title, .card h3 { color: var(--app-second-text); }
+progress { accent-color: var(--app-second); }
+.text-bg-info { color: var(--app-second-fg) !important; background-color: var(--app-second) !important; }
+.alert-info {
+  --bs-alert-color: var(--bs-body-color);
+  --bs-alert-bg: var(--app-info);
+  --bs-alert-border-color: var(--app-info-border);
+}
+/* Bootstrap draws this one from an -rgb triple too, so it stayed blue. */
+.text-bg-primary { color: var(--app-accent-fg) !important; background-color: var(--app-accent) !important; }
+/* Bootstrap's grey is too faint on a dark card, and this is most of the row buttons. */
+.btn-outline-secondary {
+  --bs-btn-color: var(--bs-secondary-color);
+  --bs-btn-border-color: color-mix(in srgb, var(--bs-body-color) 40%, transparent);
+  --bs-btn-hover-color: var(--bs-body-bg);
+  --bs-btn-hover-bg: var(--bs-body-color);
+  --bs-btn-hover-border-color: var(--bs-body-color);
+  --bs-btn-active-color: var(--bs-body-bg);
+  --bs-btn-active-bg: var(--bs-body-color);
+  --bs-btn-active-border-color: var(--bs-body-color);
+  --bs-btn-disabled-color: var(--bs-secondary-color);
+  --bs-btn-disabled-border-color: color-mix(in srgb, var(--bs-body-color) 25%, transparent);
+}
+.btn-link { --bs-btn-color: var(--app-link); --bs-btn-hover-color: var(--bs-link-hover-color); --bs-btn-active-color: var(--bs-link-hover-color); }
+.dropdown-menu { --bs-dropdown-bg: var(--app-surface); --bs-dropdown-border-color: var(--app-border); }
+
+/* A panel inside a card, one layer up from it. */
+.app-nested {
+  padding: 0.75rem;
+  border: 1px solid var(--app-border);
+  border-radius: var(--bs-border-radius);
+  background: var(--app-nested);
+}
+
+/* The soft look: floating cards with a faint edge, round panels and pills,
+   and controls that answer a press. */
+.card {
+  --bs-card-border-radius: var(--app-radius);
+  --bs-card-inner-border-radius: calc(var(--app-radius) - 1px);
+  --bs-card-border-color: color-mix(in srgb, var(--app-border) 55%, transparent);
+  --bs-card-cap-bg: transparent;
+  box-shadow: var(--app-shadow);
+}
+.modal { --bs-modal-border-radius: var(--app-radius-lg); --bs-modal-inner-border-radius: calc(var(--app-radius-lg) - 1px); --bs-modal-box-shadow: var(--app-shadow-lg); --bs-modal-border-color: transparent; }
+.dropdown-menu { --bs-dropdown-border-radius: var(--app-radius); --bs-dropdown-box-shadow: var(--app-shadow-lg); box-shadow: var(--app-shadow-lg); padding: var(--app-space-2); }
+.dropdown-item { border-radius: var(--app-radius-sm); }
+.toast { --bs-toast-border-radius: var(--app-radius); --bs-toast-box-shadow: var(--app-shadow-lg); }
+.alert { --bs-alert-border-radius: var(--app-radius); }
+.badge { --bs-badge-border-radius: var(--app-radius-pill); --bs-badge-padding-x: 0.7em; }
+.btn, .nav-link, .dropdown-item, .form-control, .form-select, .form-check-input, .card, .inline-edit-icon {
+  transition: color var(--app-duration) var(--app-ease), background-color var(--app-duration) var(--app-ease),
+    border-color var(--app-duration) var(--app-ease), box-shadow var(--app-duration) var(--app-ease),
+    transform var(--app-duration) var(--app-ease), opacity var(--app-duration) var(--app-ease);
+}
+.btn:active:not(:disabled):not(.btn-link) { transform: scale(0.97); }
+.app-sidebar .nav-link { border-radius: var(--app-radius-sm); }
+/* A whole card that is one link or button: it lifts toward the pointer. */
+.app-lift { cursor: pointer; }
+.app-lift:hover, .app-lift:focus-visible { transform: translateY(-2px); box-shadow: var(--app-shadow-lg); }
+@media (prefers-reduced-motion: reduce) {
+  .btn:active:not(:disabled), .app-lift:hover, .app-lift:focus-visible { transform: none; }
+}
+/* The style2 look: a fine full edge, no press or lift; a lifting card's edge
+   and shadow deepen instead. */
+[data-look="style2"] .card { --bs-card-border-color: var(--app-border); }
+[data-look="style2"] .btn:active:not(:disabled):not(.btn-link) { transform: none; }
+[data-look="style2"] .app-lift:hover, [data-look="style2"] .app-lift:focus-visible {
+  transform: none;
+  border-color: color-mix(in srgb, var(--app-accent) 35%, var(--app-border));
+}
+
+/* The app's icon (server/brand) beside its name: the navbar, the docs pages
+   and the error page. */
+.app-brand { display: inline-flex; align-items: center; gap: var(--app-space-2); min-width: 0; }
+.app-brand-mark { width: 1.75rem; height: 1.75rem; flex: none; border-radius: 0.5rem; }
+.app-brand-mark-lg { width: 4rem; height: 4rem; border-radius: 1.1rem; box-shadow: var(--app-shadow-lg); }
+
+/* The hidden attribute loses to Bootstrap's display utilities (.d-flex and
+   friends are !important and come later), so make it win again: app code
+   shows and hides whole sections with it. */
+[hidden] { display: none !important; }
+
+/* Touch: 44px is the usual floor for a reliable tap target, and a 16px input
+   font stops iOS Safari zooming in on focus. Small buttons stay small for a
+   mouse. Mobile first: every button and menu item gets the floor, and only a
+   wider screen with a mouse lets small ones be small again. A row can afford
+   the floor now that most of its buttons are in a menu. */
+/* A button's label never wraps and a flex row never squeezes it: the 44px
+   floor below replaces the button's own minimum width, so without this a
+   long neighbour (a link in .link-box) crushes "Copy" onto two lines. */
+.btn { white-space: nowrap; flex-shrink: 0; }
+.btn:not(.btn-sm) { min-height: 44px; }
+.btn-sm { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; min-width: 44px; }
+.dropdown-item { display: flex; align-items: center; min-height: 44px; }
+@media (min-width: 576px) and (pointer: fine) {
+  .btn-sm { display: inline-block; min-height: 0; min-width: 0; }
+  .dropdown-item { display: block; min-height: 0; }
+}
+.form-control, .form-select { font-size: 1rem; min-height: 44px; background-color: var(--app-surface); }
+.app-icon-button { font-size: 1.5rem; line-height: 1; padding: 0.25rem 0.5rem; color: var(--bs-body-color); }
+.app-icon-button:hover, .app-icon-button:focus-visible { color: var(--app-accent); }
+/* On the bar the accent can be the bar itself (OSU), so its buttons stay in
+   the bar's words and show hover with a ground instead. */
+.app-navbar .app-icon-button { color: var(--app-bar-text); }
+.app-navbar .app-icon-button:hover,
+.app-navbar .app-icon-button:focus-visible { color: var(--app-bar-text); background: color-mix(in srgb, var(--app-bar-text) 12%, transparent); }
+
+/* The shell: navbar on top, then sidebar + content. <main> takes all the
+   space beside the sidebar (the whole width when signed out); how wide a
+   screen gets is the screen's own choice (.view and its tiers, below), not
+   the shell's. On a phone the sidebar is an offcanvas panel and the content
+   is the whole width. */
+.app-main {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  padding: 1rem;
+  width: 100%;
+  min-width: 0;
+}
+/* What sits in <main> outside a screen -- the signed-out, join and confirm
+   cards, the banners -- keeps the width it always had, centred. */
+.app-main > :not(#signed-in) { width: 100%; max-width: 60rem; margin-inline: auto; }
+.app-sidebar .nav-link { display: flex; align-items: center; gap: 0.6rem; }
+.app-sidebar .nav-link .bi { font-size: 1.1rem; }
+.nav-link-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
+.nav-link-sub { font-size: 0.8rem; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-link-sub:empty { display: none; }
+.sidebar-heading {
+  margin: 1rem 0 0.25rem;
+  padding: 0 var(--bs-nav-link-padding-x);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--bs-secondary-color);
+}
+.sidebar-group { display: flex; flex-direction: column; gap: 0.25rem; }
+
+/* A fixed height, so the sticky sidebar below knows where to start. */
+.app-navbar { height: var(--app-navbar-height); flex-wrap: nowrap; }
+
+@media (min-width: 992px) {
+  .app-shell { display: flex; align-items: flex-start; }
+  .app-sidebar {
+    flex: 0 0 var(--app-sidebar-width);
+    position: sticky;
+    top: var(--app-navbar-height);
+    height: calc(100vh - var(--app-navbar-height));
+    /* The part of the screen a phone's browser bars are not covering. */
+    height: calc(100dvh - var(--app-navbar-height));
+    overflow-y: auto;
+    padding: 1rem 0.75rem;
+    border-right: 1px solid var(--app-border);
+  }
+  .app-main { padding: 1.5rem; }
+  /* The menu button folds the sidebar away; the content re-centres in the
+     full width. nav.js sets the class on <html>. */
+  .sidebar-collapsed .app-sidebar { display: none; }
+}
+
+/* Nothing moves under the reader (see Dom.steady in dom.js). The scrollbar
+   keeps its gutter, so a page growing past one screen or shrinking back does
+   not shift everything sideways, and the browser's own scroll anchoring stays
+   on for what script does not cover. */
+html { scrollbar-gutter: stable; overflow-anchor: auto; }
+
+/* The banner sits under the sticky navbar, so scrolling to it stops short. */
+#error-banner { scroll-margin-top: calc(var(--app-navbar-height) + 1rem); }
+
+/* Focus is moved to these by script, for a screen reader's sake. No ring: nobody
+   tabbed there, and they cannot be used. */
+.app-main:focus, .view h2:focus { outline: none; }
+
+#skip-link { position: absolute; z-index: 1080; top: 0.5rem; left: 0.5rem; padding: 0.5rem 1rem; background: var(--app-surface); border-radius: 0.375rem; }
+
+.link-qr { display: block; max-width: 100%; margin-top: 0.75rem; border-radius: 0.375rem; }
+.modal { --bs-modal-bg: var(--app-surface); }
+
+/* A file held over the Files screen. See Files.watchDrops. */
+.file-drop-active { outline: 2px dashed var(--app-accent); outline-offset: -0.5rem; }
+
+.app-loading { display: flex; justify-content: center; padding: 4rem 0; color: var(--app-accent); }
+.sidebar-version { margin: 1rem 0 0; padding: 0 0.75rem; font-size: 0.75rem; color: var(--bs-secondary-color); }
+
+/* One signed-in screen at a time; nav.js marks the one the hash names. */
+.view:not(.view-active) { display: none; }
+
+/* A screen is its heading and its cards, one card per job, so each thing on
+   it has its own edge. See "Desktop layout" in references/frontend.md.
+   Width follows the content: a screen picks a tier. The default is the width
+   screens were designed at, so a screen nobody has laid out for a desktop
+   looks as it always did -- a wider column only stretches its rows and
+   inputs. A screen goes wider only together with a layout that uses the
+   room: .view-wide for a main + aside or cards side by side, .view-full for
+   an editor with panes. .view-narrow is for one small form. */
+.view { display: flex; flex-direction: column; gap: 1rem; width: 100%; max-width: 60rem; margin-inline: auto; }
+.view.view-narrow { max-width: 48rem; }
+.view.view-wide { max-width: 80rem; }
+.view.view-full { max-width: 120rem; }
+.view-title { margin: 0; font-size: 1.5rem; color: var(--app-second-text); }
+.view-description { margin: -0.5rem 0 0; color: var(--bs-secondary-color); }
+.view .card-title { font-size: 1.1rem; font-weight: 600; margin-bottom: 0.75rem; }
+/* Prose keeps its measure, however wide the screen: a line past ~70
+   characters is hard to follow back to its start. */
+.view-description, .view .card-text, .view .form-text, .view .alert p { max-width: 70ch; }
+/* An old link to a card (#two-factor) scrolls to it; clear the sticky navbar. */
+.view .card { scroll-margin-top: calc(var(--app-navbar-height) + 1rem); }
+
+/* Anything side by side inside a screen is Bootstrap's grid -- .row, .col-*,
+   row-cols-*, g-* -- never a grid written here. One column on a phone, and
+   columns added from a breakpoint up (see "Hard rules" and "Desktop layout"
+   in references/frontend.md). The one thing Bootstrap has no class for is an
+   aside that stays in view under the navbar while its main column scrolls:
+   .aside-sticky, on the aside's .col, from xxl where it sits beside. */
+@media (min-width: 1400px) {
+  .aside-sticky { position: sticky; top: calc(var(--app-navbar-height) + 1rem); }
+}
+/* A search box is for a few words; across a wide card it reads as a second
+   heading and pushes the table it filters further from the eye. The box, not
+   its role="search" holder, which may be a whole toolbar (Settings). */
+.view [role="search"] input[type="search"] { max-width: 28rem; }
+
+/* A card that folds away: <details class="card card-collapse"> with a
+   <summary class="card-header">. For a list most visits don't need. */
+.card-collapse > .card-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+  padding: 0.75rem 1rem;
+  background: transparent;
+  cursor: pointer;
+  list-style: none;
+}
+.card-collapse > .card-header::-webkit-details-marker { display: none; }
+.card-collapse > .card-header .card-title { margin: 0; }
+/* A chevron at the right that turns as the card opens. */
+.card-collapse > .card-header::after {
+  content: "";
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  margin-left: auto;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(-45deg);
+  transition: transform 0.15s ease;
+  opacity: 0.6;
+}
+.card-collapse[open] > .card-header::after { transform: rotate(45deg); }
+.card-collapse:not([open]) > .card-header { border-bottom: 0; border-radius: var(--bs-card-inner-border-radius); }
+@media (prefers-reduced-motion: reduce) { .card-collapse > .card-header::after { transition: none; } }
+
+/* Table rows alternate in the theme's two row colors (theme.js rowOdd and
+   rowEven: the card and a tint of the second color unless the theme picks
+   its own). The header sits on the card. */
+.table { --bs-table-bg: var(--app-row-odd); }
+.table > thead > tr > * { --bs-table-bg: transparent; }
+.table > tbody > tr:nth-child(even) > * { --bs-table-bg: var(--app-row-even); }
+.row-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+td .row-actions { flex-wrap: nowrap; }
+.row-menu-toggle .spinner-border { margin-right: 0 !important; }
+.row-menu-toggle[aria-busy="true"] .bi { display: none; }
+
+/* Tables on a phone: each row becomes a card, each cell a line with its column's
+   name beside it (Pager.label). The header row goes, except the sort buttons.
+   The Logs table is left out: its rows are one line each, and they open.
+   phone-only: the one max-width query allowed. It is not layout but a phone
+   form of a component, the way Bootstrap's own .table-responsive-sm and
+   .offcanvas-lg are written; undoing it from 576px up would have to restate
+   every Bootstrap table rule and utility it overrides. */
+@media (max-width: 575.98px) {
+  .table-responsive > .table:not(.log-table) { display: block; }
+  .table-responsive > .table:not(.log-table) thead,
+  .table-responsive > .table:not(.log-table) tbody { display: block; }
+  .table-responsive > .table:not(.log-table) thead tr { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; margin-bottom: 0.5rem; }
+  .table-responsive > .table:not(.log-table) thead th { display: none; padding: 0; border: 0; }
+  .table-responsive > .table:not(.log-table) thead th[data-sort]:not([hidden]) { display: block; }
+  .table-responsive > .table:not(.log-table) thead th[data-sort] button { min-height: 44px; }
+  .table-responsive > .table:not(.log-table) tbody tr {
+    display: block;
+    margin-bottom: 0.75rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--app-border);
+    border-radius: var(--bs-border-radius);
+    background: var(--app-row-odd);
+  }
+  .table-responsive > .table:not(.log-table) tbody tr:nth-child(even) { background: var(--app-row-even); }
+  .table-responsive > .table:not(.log-table) tbody td {
+    display: block;
+    position: relative;
+    padding: 0.25rem 0 0.25rem 6.5rem;
+    border: 0;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+  }
+  .table-responsive > .table:not(.log-table) tbody td:empty { display: none; }
+  .table-responsive > .table:not(.log-table) tbody td[data-label]::before {
+    content: attr(data-label);
+    position: absolute;
+    left: 0;
+    top: 0.35rem;
+    width: 6rem;
+    color: var(--bs-secondary-color);
+    font-size: 0.8rem;
+  }
+  /* Nothing to name: the empty-table line, and a row's buttons. */
+  .table-responsive > .table:not(.log-table) tbody td:not([data-label]),
+  .table-responsive > .table:not(.log-table) tbody td:has(> .row-actions) { padding-left: 0; }
+  .table-responsive > .table:not(.log-table) tbody td:has(> .row-actions)::before { display: none; }
+  td .row-actions { flex-wrap: wrap; }
+}
+
+/* A value that edits where it sits: see Dom.editable. The pencil stays visible
+   but quiet, because a phone has no hover to reveal it with. */
+.inline-edit { display: inline-flex; align-items: baseline; gap: 0.4rem; max-width: 100%; padding: 0.25rem 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; overflow-wrap: break-word; cursor: text; }
+.inline-edit-icon { font-size: 0.8em; opacity: 0.45; }
+.inline-edit:hover .inline-edit-icon, .inline-edit:focus-visible .inline-edit-icon { opacity: 1; color: var(--app-accent); }
+.inline-edit-input { min-width: 10rem; }
+.inline-edit-input[aria-busy="true"] { opacity: 0.6; }
+/* A button waiting on the question it asked is not working yet. */
+.modal-open .btn[aria-busy="true"]:not(.modal .btn) .spinner-border { display: none; }
+th { color: var(--bs-secondary-color); font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; font-weight: 600; }
+.th-sort { padding: 0; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; white-space: nowrap; }
+.th-sort:hover { color: var(--bs-body-color); }
+th[aria-sort] .th-sort { color: var(--bs-body-color); }
+th[aria-sort="ascending"] .th-sort::after { content: " \2191"; }
+th[aria-sort="descending"] .th-sort::after { content: " \2193"; }
+
+/* A login link or API key, with its copy button. The value wraps rather
+   than widening the page. */
+.link-box { display: flex; align-items: flex-start; gap: 0.5rem; }
+.link-box code { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; color: inherit; font-size: 0.85rem; }
+/* The MCP card: the setup keeps its line breaks but wraps long lines rather
+   than scrolling sideways. */
+.mcp-snippet { flex: 1 1 auto; min-width: 0; margin: 0; padding: 0.75rem; border-radius: var(--bs-border-radius);
+  background: var(--bs-tertiary-bg); white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.8rem; }
+.mcp-snippet code { color: inherit; font-size: inherit; }
+
+/* The Appearance screen: the list of themes beside the one being edited. */
+.theme-swatch {
+  --swatch-bg: #f7f8fa;
+  --swatch-accent: #1f5fd6;
+  --swatch-second: #0b7a75;
+  flex: none;
+  width: 1.25rem;
+  height: 1.25rem;
+  border-radius: 50%;
+  border: 1px solid var(--app-border);
+  background: linear-gradient(135deg, var(--swatch-bg) 34%, var(--swatch-accent) 34% 67%, var(--swatch-second) 67%);
+}
+/* The list of themes and the editor, and inside the editor the preview and
+   its colors, are Bootstrap rows built in themes_editor.js. */
+.theme-item {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.375rem 0.5rem;
+  border: 1px solid transparent;
+  border-radius: var(--bs-border-radius);
+}
+.theme-item.selected { border-color: var(--app-accent); background: var(--app-nested); }
+.theme-item-pick {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: start;
+}
+.theme-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Each color is one unit, its label over its controls, in a Bootstrap
+   row-cols grid: one on a phone, more from sm up, instead of one tall column
+   of fifteen. */
+.theme-color-row { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.theme-color-input { display: flex; align-items: center; gap: 0.375rem; flex-wrap: wrap; }
+.theme-color-input input[type="color"] { width: 2.75rem; height: 2.25rem; padding: 0.15rem; }
+.theme-color-input .theme-hex { width: 6.5rem; font-family: var(--bs-font-monospace); }
+.theme-color-row.auto .theme-hex { color: var(--bs-secondary-color); }
+.theme-color-row.warn > label { color: var(--bs-danger-text-emphasis); }
+/* A small picture of the page in the theme being edited, drawn with its own
+   colors rather than the page's, so it shows a theme that is not in use. */
+.theme-preview { border: 1px solid; border-radius: var(--bs-border-radius); overflow: hidden; display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); font-size: 0.875rem; }
+.theme-preview-side { padding: 0.5rem; display: flex; flex-direction: column; gap: 0.25rem; }
+.theme-preview-side span { padding: 0.15rem 0.4rem; border-radius: 0.25rem; }
+.theme-preview-page { padding: 0.75rem; }
+.theme-preview-card, .theme-preview-nested, .theme-preview-info { border: 1px solid; border-radius: 0.375rem; padding: 0.5rem 0.75rem; }
+.theme-preview-nested, .theme-preview-info, .theme-preview-rows { margin-top: 0.5rem; }
+.theme-preview-rows { display: flex; flex-direction: column; border: 1px solid; border-radius: 0.375rem; overflow: hidden; }
+.theme-preview-rows > span { padding: 0.2rem 0.75rem; }
+/* Every button in the theme, solid then outline. Not the touch-sized 44px:
+   the preview is a picture, not something to press. */
+.theme-preview-buttons { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: 0.5rem; }
+.theme-preview-buttons .btn-sm { min-height: 0; min-width: 0; pointer-events: none; }
+.theme-preview-heading { font-weight: 600; }
+
+/* The list ? opens, and the Shortcuts screen. */
+.shortcut-list { display: grid; grid-template-columns: auto 1fr; gap: 0.5rem 1rem; align-items: baseline; }
+.shortcut-list dt { font-weight: normal; white-space: nowrap; }
+.shortcut-list dd { margin: 0; }
+/* Keys as key caps: one group per binding, "or" between them. */
+.shortcut-keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.shortcut-combo { display: inline-flex; gap: 0.2rem; }
+.shortcut-combo kbd { min-width: 1.6em; text-align: center; }
+.shortcut-or { color: var(--bs-secondary-color); font-size: 0.875em; }
+.shortcut-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.35rem; }
+/* Waiting for the new keys. */
+.shortcut-capturing { display: inline-block; padding: 0.15rem 0.5rem; border: 1px dashed var(--bs-primary); border-radius: var(--bs-border-radius); color: var(--bs-primary); }
+
+/* The Logs screen: a month calendar, then the picked day as one <details>
+   with a compact table inside. */
+/* The day's log is a table, and a table gets the whole width, so the
+   calendar is not a column beside it: it opens from a button in the search
+   bar that names the day shown (Logs.renderCalendar). */
+.log-cal-menu { --bs-dropdown-bg: var(--app-surface); padding: 0.75rem; width: min(22rem, calc(100vw - 2rem)); }
+.log-calendar { max-width: 22rem; }
+.log-cal-head { display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.5rem; }
+.log-cal-title { font-weight: 600; min-width: 9rem; text-align: center; }
+.log-cal-grid { display: grid; grid-template-columns: repeat( 7 , minmax( 0 , 1fr ) ); gap: 0.25rem; }
+.log-cal-weekday { text-align: center; font-size: 0.75rem; color: var(--bs-secondary-color); }
+.log-cal-day {
+  position: relative;
+  min-height: 40px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--bs-border-radius);
+  background: none;
+  color: var(--bs-secondary-color);
+  font: inherit;
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.log-cal-day:disabled { opacity: 0.45; cursor: default; }
+.log-cal-day.has-logs { background: var(--app-nested); border-color: var(--app-border); color: var(--bs-body-color); font-weight: 500; }
+.log-cal-day.is-today { border-color: var(--bs-primary); }
+.log-cal-day[aria-pressed="true"] { background: var(--bs-primary); border-color: var(--bs-primary); color: var(--app-accent-fg); }
+.log-cal-day:not(:disabled):hover { border-color: var(--bs-primary); }
+.log-cal-day:focus-visible { outline: 2px solid var(--bs-primary); outline-offset: 2px; }
+.log-cal-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bs-danger);
+}
+.log-day { border: 1px solid var(--app-border); border-radius: var(--bs-border-radius); background: var(--app-nested); }
+.log-day-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  padding: 0.6rem 0.9rem;
+  min-height: 44px;
+  cursor: pointer;
+}
+.log-day[open] > .log-day-summary { border-bottom: 1px solid var(--app-border); }
+.log-day-date { font-weight: 600; }
+.log-day-meta { color: var(--bs-secondary-color); font-size: 0.875rem; }
+.log-day-body { padding: 0.75rem 0.9rem; }
+.log-table { font-size: 0.85rem; }
+.log-row { cursor: pointer; }
+.log-what { overflow-wrap: anywhere; font-family: var(--bs-font-monospace); }
+.log-ip { display: inline-flex; flex-direction: column; padding: 0; border: 0; background: none; color: var(--app-link); font: inherit; text-align: left; cursor: pointer; }
+.log-ip > :first-child { text-decoration: underline dotted; text-underline-offset: 0.15em; }
+.log-ip-address { color: var(--bs-secondary-color); font-size: 0.8em; }
+.ip-names-summary { cursor: pointer; font-weight: 500; }
+.log-json {
+  margin: 0;
+  max-height: 24rem;
+  overflow: auto;
+  font-size: 0.8rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: inherit;
+}
+
+/* The Settings screen: one fieldset per config.yaml section. The help text
+   is defaults.yaml's comments; pre-wrap keeps the indentation of examples. */
+.settings-section { border-top: 1px solid var(--app-border); padding-top: 1rem; margin-bottom: 1.25rem; }
+.settings-section legend { font-family: var(--bs-font-monospace); }
+.settings-key { margin-bottom: 1.1rem; max-width: 46rem; }
+.settings-label code { color: inherit; font-size: 0.95rem; }
+.settings-help { white-space: pre-wrap; overflow-wrap: anywhere; }
+.settings-key .form-text code { color: inherit; }
+.settings-changed { border-color: var(--app-accent); box-shadow: inset 3px 0 0 var(--app-accent); }
+.form-check-input.settings-changed { box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--app-accent) 35%, transparent); }
+.settings-reset { padding: 0 0 0 0.25rem; vertical-align: baseline; }
+/* On a wide screen these stay in reach while the long list scrolls. */
+.settings-tools { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; padding: 0.5rem 0; background: var(--app-surface); }
+.settings-jump { display: flex; gap: 0.4rem; overflow-x: auto; padding-bottom: 0.25rem; }
+.settings-jump .btn { flex: 0 0 auto; font-family: var(--bs-font-monospace); }
+.settings-section:focus { outline: none; }
+@media (min-width: 768px) {
+  .settings-jump { flex-wrap: wrap; }
+}
+@media (min-width: 768px) and (min-height: 700px) {
+  .settings-tools { position: sticky; top: var(--app-navbar-height); z-index: 2; }
+}
+.settings-actions {
+  position: sticky;
+  bottom: 0;
+  align-items: center;
+  padding: 0.75rem 0;
+  background: var(--app-surface);
+  border-top: 1px solid var(--app-border);
+}
+
+/* Notches and rounded corners, once viewport-fit=cover hands the page the whole
+   screen. env() is 0 everywhere else. */
+body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-inset-right); }
+.toast-container { margin-bottom: env(safe-area-inset-bottom); }
+.app-main { padding-bottom: max(1.5rem, env(safe-area-inset-bottom)); }
+
+/* Bootstrap slows its spinners here rather than stopping them, which is right:
+   a spinner that stands still reads as a page that has hung. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.spinner-border), *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* A viewer reads and changes nothing (role viewer): app.js marks <html>
+   data-view-only, and every control that writes carries data-write. The
+   server refuses those calls anyway (403 view_only); this only keeps them out
+   of sight. Bootstrap has no class for "hidden under a parent's state". */
+[data-view-only] [data-write] {
+  display: none !important;
+}
+
+/* The History screen (history.js) and the Playlists screen (playlists.js).
+   Album art is a fixed square the title and artist sit beside; Bootstrap has
+   no class for a square of a set size. Shapes come from the tokens. */
+.history-art { position: relative; flex: none; width: 3.5rem; height: 3.5rem; border-radius: var(--app-radius-sm); overflow: hidden; background: var(--bs-tertiary-bg); }
+.history-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.history-art-lg { width: 5rem; height: 5rem; }
+@media (min-width: 768px) {
+  .history-art-lg { width: 7rem; height: 7rem; }
+}
+/* A day heading stays under the navbar while its plays scroll past. */
+.history-day { position: sticky; top: var(--app-navbar-height); z-index: 1; }
+.history-show { max-width: 10rem; }
+.history-menu { width: min(22rem, calc(100vw - 2rem)); }
+.history-dot { font-size: 0.5rem; }
+/* A long playlist scrolls in its own box rather than pushing the downloads
+   and the Create buttons a screen away. */
+.playlist-entries { max-height: 28rem; }
+.history-progress { height: 0.375rem; }

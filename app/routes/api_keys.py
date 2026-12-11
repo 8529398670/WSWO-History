@@ -83,7 +83,7 @@ class APIKey(Reply, kw_only=True):
     created_by: Annotated[int, Meta(description="The admin who made this key for its owner. Absent if the owner made it.")] | UnsetType = UNSET
     created_by_name: str | UnsetType = UNSET
     may_sign_in: Annotated[bool, Meta(description="Whether this key may make a login link for its own account.")]
-    may_mint_keys: Annotated[bool, Meta(description="Whether this key may make keys for other accounts. Only the owner switches it on.")]
+    may_mint_keys: Annotated[bool, Meta(description="Whether this key may make keys for other accounts. Only the owner, or an instance admin on their own key, switches it on.")]
     minted_by_key: Annotated[str, Meta(description="The key that made this one, or empty. Revoking that key revokes this one.")]
     agent_key: Annotated[bool, Meta(description="A short-lived key another key made for itself (POST /api/keys/self/mint), usually an agent on MCP.")]
 
@@ -228,7 +228,7 @@ def create_my_key(request: Request, body: CreateMyKey) -> NewAPIKey:
         raise Refused(403, "this account is disabled") from None
 
     audit(request, KIND_ADMIN, "api key created", {"key_id": key.id, "name": key.name, "role": key.role})
-    request.app.state.webhooks.emit(webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role}, actor=webhook_actor(request))
     # The credential appears here and nowhere else, ever.
     return NewAPIKey(**msgspec.structs.asdict(api_key_row(key)), credential=credential)
 
@@ -271,7 +271,7 @@ def create_key_for_user(request: Request, body: CreateKeyForUser) -> NewAPIKey:
         raise Refused(403, "that account is disabled") from None
 
     audit(request, KIND_ADMIN, "api key created", {"key_id": key.id, "name": key.name, "role": key.role, "user_id": key.user_id, "created_by": actor.id})
-    request.app.state.webhooks.emit(webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role, "created_by": actor.id}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role, "created_by": actor.id}, actor=webhook_actor(request))
     # The credential appears here and nowhere else, ever.
     return NewAPIKey(**msgspec.structs.asdict(api_key_row(key)), credential=credential)
 
@@ -426,7 +426,7 @@ class SetKeyMintKeys(KeyIDPath):
 @route(
     "POST /api/keys/{key_id}/mint-keys", summary="Let one of your keys make keys",
     tag="API keys", access=SESSION_ONLY, feature="api_keys",
-    description="Owner only, on one of your own admin-role keys. When on, the key may make keys for other accounts "
+    description="The owner or an instance admin, on one of your own admin-role keys. When on, the key may make keys for other accounts "
     "(never the owner's) through POST /api/admin/users/{user_id}/keys, list them, and revoke them. Each key it "
     "makes records it, and revoking or deleting this key revokes them all.",
 )
@@ -462,7 +462,7 @@ def revoke_my_key(request: Request, body: KeyIDPath) -> OkReply:
         raise Refused(404, "no such api key")
     api_keys.revoke_api_key(store, key.id)
     audit(request, KIND_ADMIN, "api key revoked", {"key_id": body.key_id})
-    request.app.state.webhooks.emit(webhooks.EVENT_API_KEY_REVOKED, {"key_id": key.id, "user_id": key.user_id}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_API_KEY_REVOKED, {"key_id": key.id, "user_id": key.user_id}, actor=webhook_actor(request))
     return OkReply(ok=True)
 
 
@@ -572,7 +572,7 @@ def revoke_any_key(request: Request, body: KeyIDPath) -> OkReply:
     if revoked is None:
         raise Refused(404, "no such api key")
     audit(request, KIND_ADMIN, "api key revoked", {"key_id": body.key_id})
-    request.app.state.webhooks.emit(webhooks.EVENT_API_KEY_REVOKED, {"key_id": revoked.id, "user_id": revoked.user_id}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_API_KEY_REVOKED, {"key_id": revoked.id, "user_id": revoked.user_id}, actor=webhook_actor(request))
     return OkReply(ok=True)
 
 
@@ -618,7 +618,7 @@ def mint_key_for_user(request: Request, body: MintKey) -> NewAPIKey:
     except api_keys.APIKeyDisabledError:
         raise Refused(403, "that account is disabled") from None
     audit(request, KIND_ADMIN, "api key minted", {"key_id": key.id, "name": key.name, "role": key.role, "user_id": key.user_id, "minted_by_key": key.minted_by_key})
-    request.app.state.webhooks.emit(webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role, "created_by": actor.user.id}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role, "created_by": actor.user.id}, actor=webhook_actor(request))
     # The credential appears here and nowhere else, ever.
     return NewAPIKey(**msgspec.structs.asdict(api_key_row(key)), credential=credential)
 
@@ -790,7 +790,7 @@ def mint_self_agent_key(request: Request, body: MintAgentKey) -> AgentKey:
         raise Refused(400, "role cannot be above the account's own", field="role") from None
     base = str(request.base_url).rstrip("/")
     audit(request, KIND_ADMIN, "agent key minted", {"key_id": key.id, "name": key.name, "role": key.role, "minted_by_key": key.minted_by_key})
-    request.app.state.webhooks.emit(webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role}, actor=webhook_actor(request))
     # The credential appears here and nowhere else, ever.
     return AgentKey(
         **msgspec.structs.asdict(api_key_row(key)),
@@ -817,5 +817,5 @@ def revoke_self(request: Request) -> OkReply:
     key_id = actor.key_id
     api_keys.revoke_api_key(get_store(request), key_id)
     audit(request, KIND_ADMIN, "api key revoked", {"key_id": key_id, "self": True})
-    request.app.state.webhooks.emit(webhooks.EVENT_API_KEY_REVOKED, {"key_id": key_id, "user_id": actor.user.id}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_API_KEY_REVOKED, {"key_id": key_id, "user_id": actor.user.id}, actor=webhook_actor(request))
     return OkReply(ok=True)

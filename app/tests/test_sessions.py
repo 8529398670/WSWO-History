@@ -31,20 +31,20 @@ class SessionRecordTest(RoutesTestCase):
             "created_at": to_iso(now),
             "expires_at": to_iso(now + timedelta(hours=1)),
         })
-        session, user = sessions.load_session(self.store, f"old.{secret}")
+        session, user = sessions.load_session(self.store, f"{self.iid}.old.{secret}")
         self.assertEqual(user.id, self.owner.id)
         self.assertEqual(session.id, "old")
         self.assertIsNone(session.last_seen_at)
         self.assertEqual((session.ip, session.user_agent), ("", ""))
 
     def test_the_id_is_never_stored(self) -> None:
-        _, _, session = sessions.new_session(self.owner.id, 3600)
+        _, _, session = sessions.new_session(self.store, self.owner.id, 3600)
         session.id = "transient"
         self.assertNotIn("id", session.to_record())
         self.assertNotIn("ip", session.to_record())
 
     def test_the_optional_fields_round_trip(self) -> None:
-        _, _, session = sessions.new_session(self.owner.id, 3600)
+        _, _, session = sessions.new_session(self.store, self.owner.id, 3600)
         session.ip, session.user_agent, session.last_seen_at = "10.0.0.1", "curl", utc_now()
         back = sessions.Session.from_record(session.to_record())
         self.assertEqual((back.ip, back.user_agent, back.last_seen_at), (session.ip, session.user_agent, session.last_seen_at))
@@ -57,7 +57,16 @@ class TouchTest(RoutesTestCase):
     def credential(self) -> tuple[str, str]:
         login = login_tokens.issue_login_token(self.store, self.owner.id, 3600)
         credential = login_tokens.redeem_login_token(self.store, login, SignInRules(3600)).session_credential
-        return credential, credential.partition(".")[0]
+        return credential, sessions.split_any_scope(credential)[0]
+
+    def resolve(self, cookie: dict[str, str]):
+        """security.resolve_actor the way LoadActor calls it: bound to
+        whatever the credential names, and given back afterwards."""
+        bound = security.Binding()
+        try:
+            return security.resolve_actor(self.manager, self.cfg, cookie, "", bound)
+        finally:
+            bound.release()
 
     def test_loading_a_session_is_not_activity(self) -> None:
         credential, session_id = self.credential()
@@ -67,15 +76,15 @@ class TouchTest(RoutesTestCase):
     def test_a_request_touches_at_most_every_interval(self) -> None:
         credential, session_id = self.credential()
         cookie = {self.cfg.session_cookie_name: encryption.xchacha_encrypt_string(encryption.subkey(self.cfg.secret_key, encryption.PURPOSE_COOKIE), credential)}
-        security.resolve_actor(self.store, self.cfg, cookie, "")
+        self.resolve(cookie)
         first = self.record(session_id)["last_seen_at"]
 
-        security.resolve_actor(self.store, self.cfg, cookie, "")
+        self.resolve(cookie)
         self.assertEqual(self.record(session_id)["last_seen_at"], first)
 
         stale = to_iso(utc_now() - sessions.SESSION_TOUCH_INTERVAL - timedelta(seconds=1))
         self.store.update_value(db.BUCKET_SESSIONS, session_id, lambda record: record.update(last_seen_at=stale))
-        security.resolve_actor(self.store, self.cfg, cookie, "")
+        self.resolve(cookie)
         self.assertGreater(self.record(session_id)["last_seen_at"], stale)
 
     def age(self, session_id: str, signed_in: timedelta, remaining: timedelta) -> None:
@@ -131,7 +140,7 @@ class TouchTest(RoutesTestCase):
         credential, session_id = self.credential()
         self.age(session_id, timedelta(hours=2), timedelta(minutes=10))
         before = self.record(session_id)["expires_at"]
-        self.assertTrue(security.still_owner(self.store, credential))
+        self.assertTrue(security.still_reads_logs(self.manager, credential))
         self.assertEqual(self.record(session_id)["expires_at"], before)
 
     def test_logging_out_on_a_request_that_extends_still_clears_the_cookie(self) -> None:
@@ -151,7 +160,7 @@ class TouchTest(RoutesTestCase):
         credential, _ = self.credential()
         cookie = {self.cfg.session_cookie_name: encryption.xchacha_encrypt_string(encryption.subkey(self.cfg.secret_key, encryption.PURPOSE_COOKIE), credential)}
         with mock.patch.object(self.store, "update_value", side_effect=RuntimeError("locked")):
-            self.assertIsNotNone(security.resolve_actor(self.store, self.cfg, cookie, ""))
+            self.assertIsNotNone(self.resolve(cookie))
 
 
 class CaptureTest(RoutesTestCase):
@@ -271,7 +280,7 @@ class ListTest(RoutesTestCase):
         self.assertNotIn(record["csrf_token"], response.text)
 
     def test_leaves_out_what_has_expired(self) -> None:
-        session_id, _, session = sessions.new_session(self.owner.id, -10)
+        session_id, _, session = sessions.new_session(self.store, self.owner.id, -10)
         self.store.put(db.BUCKET_SESSIONS, session_id, session.to_record())
         self.assertNotIn(session_id, [row["id"] for row in self.rows(self.owner_cookie)])
 
@@ -311,7 +320,7 @@ class RevokeTest(RoutesTestCase):
 
     def test_revoke_others_keeps_this_one_and_counts(self) -> None:
         others = [self.session(self.owner.id), self.session(self.owner.id)]
-        session_id, _, expired = sessions.new_session(self.owner.id, -10)
+        session_id, _, expired = sessions.new_session(self.store, self.owner.id, -10)
         self.store.put(db.BUCKET_SESSIONS, session_id, expired.to_record())
         token = self.csrf(self.owner_cookie)
         path = "/api/account/sessions/revoke-others"
@@ -330,7 +339,7 @@ class RevokeTest(RoutesTestCase):
         with TestClient(self.app) as client:
             self.call("POST", f"/api/account/sessions/{target}/revoke", cookie=self.owner_cookie, body={"csrf_token": token}, client=client)
             self.call("POST", "/api/account/sessions/revoke-others", cookie=self.owner_cookie, body={"csrf_token": token}, client=client)
-        logger = self.app.state.logs
+        logger = self.instance_log()
         entries, _ = logger.read_day(logger.today(), logs.Query("kind:auth"))
         messages = [entry.get("msg") for entry in entries]
         self.assertIn("session_revoked", messages)

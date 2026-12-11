@@ -284,6 +284,15 @@ const Dom = {
     URL.revokeObjectURL( url );
   },
 
+  // A byte count as people read it: 1.5 MB.
+  size( bytes ) {
+    const units = [ [ 1 << 30 , "ui.size_gb" ] , [ 1 << 20 , "ui.size_mb" ] , [ 1 << 10 , "ui.size_kb" ] ];
+    for ( const [ scale , key ] of units ) {
+      if ( bytes >= scale ) return I18n.get( key ).replace( "{count}" , ( bytes / scale ).toFixed( 1 ) );
+    }
+    return I18n.get( "ui.size_b" ).replace( "{count}" , String( bytes ) );
+  },
+
   // "3 hours ago", in the browser's own language. Past a month the date says
   // more than a count of days does.
   ago( date ) {

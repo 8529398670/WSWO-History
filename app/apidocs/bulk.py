@@ -29,6 +29,7 @@ from starlette.requests import Request as HTTPRequest
 from starlette.responses import Response
 
 from app.apidocs.route import Declared, InputType, PARAMETER, Reply, reply_response, resolve_all
+from app.core.error_codes import Coded
 
 # How many items one bulk request may hold.
 BULK_MAX_ITEMS = 100
@@ -173,7 +174,10 @@ def run_bulk(declared: Declared, request: Any, items: list[dict[str, Any]], shar
             results.append(BulkResult(index=index, ok=False, status=400, error=message))
             continue
         try:
-            reply = declared.serve(request, body)
+            try:
+                reply = declared.serve(request, body)
+            except Coded as coded:
+                raise Refused(coded.status, coded.message, coded.code) from None
         except Refused as refused:
             if refused.status < 500:
                 results.append(BulkResult(index=index, ok=False, status=refused.status, error=refused.message))

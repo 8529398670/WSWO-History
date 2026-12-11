@@ -1,10 +1,12 @@
 """The streaming services' keys and tokens: one record per service, holding
 the fields app/history/services.py names in CREDENTIALS. Stored through the
-store like every other record, so they are encrypted at rest, and never handed
-back out: the API says only which fields are set.
+store like every other record, so they are encrypted at rest under the
+instance's own keys, and never handed back out: the API says only which
+fields are set. Each instance has its own.
 """
 from __future__ import annotations
 
+from contextlib import AbstractContextManager
 from typing import Any
 
 from app.core.db import BUCKET_STREAMING, Store
@@ -22,6 +24,12 @@ def load_all(store: Store) -> dict[str, dict[str, str]]:
         if isinstance(fields, dict):
             found[str(key)] = {name: value for name, value in fields.items() if isinstance(value, str)}
     return found
+
+
+def credentials(store: Store) -> AbstractContextManager[None]:
+    """A block in which app/history/services.py uses this instance's keys,
+    and its cached tokens."""
+    return services.using(store.scope, lambda: load_all(store))
 
 
 def update(store: Store, service: str, changes: dict[str, Any]) -> list[str]:
@@ -49,5 +57,5 @@ def update(store: Store, service: str, changes: dict[str, Any]) -> list[str]:
     if changed:
         store.put(BUCKET_STREAMING, service, {"service": service, "fields": current, "updated_at": to_iso(utc_now())})
         # A changed credential must not be answered by a token minted from the old one.
-        services.forget_tokens()
+        services.forget_tokens(store.scope)
     return changed

@@ -3,6 +3,10 @@ archive's totals and what the background jobs are doing, the exports, and
 playlists built from the archive. Anyone signed in may read all of it and
 build a playlist; a viewer's playlist request is refused like any other write.
 
+Each instance has its own archive and streaming keys (app/history/runner.py):
+every route here reads the one its request is bound to, and control, which
+has none, never reaches them (security.control_allowed).
+
 Ported from _old/server.py. The queries are app/history/archive.py's, and the
 work on a schedule is app/history/runner.py's.
 """
@@ -21,11 +25,12 @@ from starlette.responses import Response
 
 from app.apidocs import QUERY, SESSION_ONLY, Reply, route
 from app.apidocs import Request as RequestType
-from app.core import encryption, sse
+from app.core import encryption, instances, sse
 from app.core.logs import KIND_ADMIN
-from app.core.security import decrypt_cookie
+from app.core.security import decrypt_cookie, manager_from, open_scope, scope_of
 from app.history import archive, services
-from app.history.runner import History
+from app.history.runner import History, NoHistory
+from app.models import streaming
 from app.models.sessions import load_session
 from app.routes.helpers import Refused, error, get_config, get_store, run
 from app.routes.logs import audit
@@ -39,7 +44,11 @@ EXPORT_NOTE = "A file: GET it over HTTP with the same Authorization: Bearer head
 
 
 def get_history(request: Request) -> History:
-    return request.app.state.history
+    """The archive of the instance this request is bound to."""
+    try:
+        return request.app.state.histories.for_store(get_store(request))
+    except NoHistory:
+        raise Refused(404, "not found") from None
 
 
 def _today() -> str:
@@ -250,7 +259,8 @@ def status(request: Request) -> StatusReply:
         conn.close()
 
     history.apply_settings()
-    catalogue = services.describe()
+    with streaming.credentials(get_store(request)):
+        catalogue = services.describe()
     resolver = history.links_status()
     for name, state in catalogue.items():
         state.update(progress.get(name) or {})
@@ -333,9 +343,11 @@ def preview_playlist(request: Request, body: PlaylistQuery) -> PlaylistReply:
     rows, entries, _ = _playlist(request, body.q, body.show, body.after, body.order, body.limit, body.minScore, body.service)
     get_history(request).apply_settings()
     video_ids = [entry["id"] for entry in entries if entry["service"] == "youtube"]
+    with streaming.credentials(get_store(request)):
+        catalogue = services.describe()
     return PlaylistReply(
         tracks=len(rows), playable=len(entries), unresolved=len(rows) - len(entries),
-        items=[PlaylistEntry(**entry) for entry in entries], services=services.describe(),
+        items=[PlaylistEntry(**entry) for entry in entries], services=catalogue,
         youtubeInstantUrl=services.youtube_anonymous_playlist(video_ids),
     )
 
@@ -370,6 +382,14 @@ class CreatedPlaylist(Reply):
 )
 def create_playlist(request: Request, body: CreatePlaylist) -> CreatedPlaylist:
     get_history(request).apply_settings()
+    # This instance's keys: the playlist lands in its listener's account.
+    with streaming.credentials(get_store(request)):
+        result = _create_playlist(request, body)
+    audit(request, KIND_ADMIN, "playlist created", {"service": body.service, "added": result.get("added")})
+    return CreatedPlaylist(**result)
+
+
+def _create_playlist(request: Request, body: CreatePlaylist) -> dict[str, Any]:
     if not services.can_create(body.service):
         state = services.describe()[body.service]
         raise Refused(409, f"{state['label']} playlist creation is not set up yet.", missing=state["missingForCreate"])
@@ -387,8 +407,7 @@ def create_playlist(request: Request, body: CreatePlaylist) -> CreatedPlaylist:
         services.forget_tokens()
         print(f"[history] {body.service} playlist creation failed: {refusal}", flush=True)
         raise Refused(409, str(refusal)) from None
-    audit(request, KIND_ADMIN, "playlist created", {"service": body.service, "added": result.get("added")})
-    return CreatedPlaylist(**result)
+    return result
 
 
 # -- exports ----------------------------------------------------------------------
@@ -471,15 +490,34 @@ def export_m3u(request: Request, body: PlaylistQuery) -> Response:
 async def history_events(request: Request) -> Response:
     if request.method == "HEAD":
         return Response(headers=sse.HEADERS)
-    cfg, store = get_config(request), get_store(request)
+    cfg, store, manager = get_config(request), get_store(request), manager_from(request)
+    get_history(request)  # 404 where there is no archive
     credential = decrypt_cookie(cfg, request.cookies.get(cfg.session_cookie_name, ""))
-    hub: sse.Hub = request.app.state.history_hub
+    # This instance's hub only: another instance's new plays are not news here.
+    hubs: sse.Hubs = request.app.state.history_hubs
+    hub = hubs.for_key(store.scope)
     client = hub.join()
     if client is None:
         return error(503, "too many live streams")
 
+    def still_signed_in() -> bool:
+        # The request's database is given back when the stream starts, so
+        # each tick borrows the session's own scope again, as the Logs
+        # screen's stream does (security.still_reads_logs).
+        scope = scope_of(credential)
+        if scope is None:
+            return False
+        try:
+            scoped, release = open_scope(manager, scope)
+        except instances.InstanceError:
+            return False
+        try:
+            return scoped.scope == store.scope and load_session(scoped, credential) is not None
+        finally:
+            release()
+
     async def allowed() -> bool:
-        return await run(lambda: load_session(store, credential) is not None)
+        return await run(still_signed_in)
 
     return sse.EventStream(hub, client, allowed, opening=(sse.retry(sse.RETRY_MS),))
 

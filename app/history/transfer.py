@@ -32,9 +32,12 @@ from app.history import archive, services
 
 SQLITE_MAGIC = b"SQLite format 3\x00"
 
-# One import at a time: two merges into the same file would only wait on each
-# other's write lock, and the second would report nothing useful.
-_busy = threading.Lock()
+# One import at a time per archive: two merges into the same file would only
+# wait on each other's write lock, and the second would report nothing useful.
+# Each instance has its own archive, so one instance's import never holds up
+# another's.
+_busy_lock = threading.Lock()
+_busy: set[Path] = set()
 
 
 class ImportError_(ValueError):
@@ -102,8 +105,10 @@ def import_file(db_path: Path, source: Path, work_dir: Path) -> dict[str, int | 
     kind, plays (rows in the file), added, skipped, links (matches filled).
     Raises ImportError_ for a file it cannot read, ImportBusyError while
     another import runs."""
-    if not _busy.acquire(blocking=False):
-        raise ImportBusyError()
+    with _busy_lock:
+        if db_path in _busy:
+            raise ImportBusyError()
+        _busy.add(db_path)
     try:
         with source.open("rb") as handle:
             kind = sniff(handle.read(64))
@@ -114,7 +119,8 @@ def import_file(db_path: Path, source: Path, work_dir: Path) -> dict[str, int | 
         result["kind"] = kind
         return result
     finally:
-        _busy.release()
+        with _busy_lock:
+            _busy.discard(db_path)
 
 
 def _merge_sqlite(db_path: Path, source: Path, work_dir: Path) -> dict[str, int | str]:

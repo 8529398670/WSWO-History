@@ -26,7 +26,7 @@ const Files = {
       if ( this.uploading ) event.preventDefault();
     } );
     Fresh.holdWhile( () => this.uploading );
-    if ( me.role === "admin" ) {
+    if ( App.isAdmin( me ) ) {
       Dom.show( Dom.get( "files-everyone-field" ) , true );
       Dom.get( "files-everyone" ).addEventListener( "change" , this.onEveryone.bind( this ) );
     }
@@ -54,12 +54,12 @@ const Files = {
         .replace( "{used}" , this.size( usage.used_bytes ) )
         .replace( "{quota}" , this.size( usage.quota_bytes ) ) );
       Dom.show( Dom.get( "files-usage" ) , true );
-      if ( this.me.role !== "admin" ) return;
+      if ( !App.isAdmin( this.me ) ) return;
       const all = await Api.allStorage();
-      const line = all.disk_free_bytes === undefined ? I18n.get( "files.usage_all" ) : I18n.get( "files.usage_all_disk" );
+      const line = all.quota_bytes > 0 ? I18n.get( "files.usage_all_quota" ) : I18n.get( "files.usage_all" );
       Dom.text( Dom.get( "files-usage-all" ) , line
         .replace( "{used}" , this.size( all.used_bytes ) )
-        .replace( "{free}" , this.size( all.disk_free_bytes || 0 ) ) );
+        .replace( "{quota}" , this.size( all.quota_bytes ) ) );
     } catch ( error ) { /* see above */ }
     Dom.show( Dom.get( "files-usage-all" ) , this.everyone );
   },
@@ -177,11 +177,7 @@ const Files = {
   },
 
   size( bytes ) {
-    const units = [ [ 1 << 30 , "files.size_gb" ] , [ 1 << 20 , "files.size_mb" ] , [ 1 << 10 , "files.size_kb" ] ];
-    for ( const [ scale , key ] of units ) {
-      if ( bytes >= scale ) return I18n.get( key ).replace( "{count}" , ( bytes / scale ).toFixed( 1 ) );
-    }
-    return I18n.get( "files.size_b" ).replace( "{count}" , String( bytes ) );
+    return Dom.size( bytes );
   },
 
   async remove( file ) {

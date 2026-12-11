@@ -34,6 +34,7 @@ from starlette.requests import Request
 
 from app.core.config import Config
 from app.core.db import Store
+from app.core.error_codes import Coded
 from app.core.security import Actor, viewer_may_call
 
 
@@ -116,7 +117,10 @@ class Tool:
             if message:
                 raise InvalidArguments(f"invalid arguments: {message}") if malformed else Refusal(message)
             try:
-                result = answer(tool_call, body)
+                try:
+                    result = answer(tool_call, body)
+                except Coded as coded:
+                    raise Refused(coded.status, coded.message, coded.code) from None
             except Refused as refused:
                 if refused.status >= 500:
                     raise

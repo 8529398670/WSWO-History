@@ -219,6 +219,44 @@ const Api = {
   deleteAnyKey( keyId )        { return this.post( "/api/admin/keys/" + encodeURIComponent( keyId ) + "/delete" ); },
   restoreAnyKey( keyId )       { return this.post( "/api/admin/keys/" + encodeURIComponent( keyId ) + "/restore" ); },
 
+  // The owner's Instances screen (spec 14-instances.md): the control
+  // session's alone, a 404 to anyone else.
+  instances()                  { return this.request( "/api/owner/instances" ); },
+  ownerStorage()               { return this.request( "/api/owner/storage" ); },
+  createInstance( name , adminName ) {
+    return this.post( "/api/owner/instances" , adminName ? { name: name , admin_name: adminName } : { name: name } );
+  },
+  instancePath( iid , verb )   { return "/api/owner/instances/" + encodeURIComponent( iid ) + "/" + verb; },
+  renameInstance( iid , name ) { return this.post( this.instancePath( iid , "rename" ) , { name: name } ); },
+  setInstanceLimits( iid , limits ) { return this.post( this.instancePath( iid , "limits" ) , limits ); },
+  setInstanceOverrides( iid , overrides ) { return this.post( this.instancePath( iid , "auth-overrides" ) , overrides ); },
+  instanceAccounts( iid )      { return this.request( this.instancePath( iid , "accounts" ) ); },
+  setInstanceAdmin( iid , userId , on ) { return this.post( this.instancePath( iid , "admins" ) , { user_id: userId , on: on } ); },
+  archiveInstance( iid )       { return this.post( this.instancePath( iid , "archive" ) ); },
+  restoreInstance( iid )       { return this.post( this.instancePath( iid , "restore" ) ); },
+  enterInstance( iid )         { return this.post( this.instancePath( iid , "enter" ) ); },
+  backToControl()              { return this.post( "/api/owner/control" ); },
+  endLegacyCredentials()       { return this.post( "/api/owner/instances/legacy-credentials/end" ); },
+  // The export is a file, not JSON: a refusal still is.
+  async exportInstance( iid , includeKey ) {
+    const response = await fetch( this.instancePath( iid , "export" ) , {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify( { include_key: includeKey , csrf_token: this.csrfToken } ),
+    } );
+    if ( !response.ok ) {
+      let payload = {};
+      try {
+        payload = await response.json();
+      } catch ( parseError ) { /* no body to read */ }
+      const error = new Error( this.failureText( payload , response ) );
+      error.status = response.status;
+      throw error;
+    }
+    return response.blob();
+  },
+
   // The activity log (owner only; the server answers anyone else with 404).
   // q is the search box as typed; the server parses it.
   logDays( query ) {

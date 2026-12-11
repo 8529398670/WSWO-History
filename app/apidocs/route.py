@@ -56,6 +56,7 @@ from msgspec import inspect as msgspec_inspect
 from starlette.concurrency import run_in_threadpool
 
 from app.apidocs.reflect import literal_args
+from app.core.error_codes import Coded
 from starlette.requests import Request as HTTPRequest
 from starlette.responses import Response
 
@@ -424,6 +425,8 @@ async def handle(declared: Declared, request: HTTPRequest) -> Response:
             reply = await run_in_threadpool(declared.handler, *arguments)
     except Refused as refused:
         return refused.response(request)
+    except Coded as coded:
+        return Refused(coded.status, coded.message, coded.code).response(request)
     if isinstance(reply, Response):
         return reply
     if reply is None:

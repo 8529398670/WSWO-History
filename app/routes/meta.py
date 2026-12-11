@@ -65,7 +65,7 @@ async def get_ready(request: Request) -> OkReply:
     state = request.app.state
     probe: asyncio.Task[bool] | None = getattr(state, "ready_probe", None)
     if probe is None or probe.done():
-        probe = state.ready_probe = asyncio.create_task(_probe(state.store))
+        probe = state.ready_probe = asyncio.create_task(_probe(state.instances.control))
     done, _ = await asyncio.wait({probe}, timeout=READY_TIMEOUT_SECONDS)
     ok = bool(done) and probe.result()
     return reply_response(OkReply(ok=ok), 200 if ok else 503)  # type: ignore[return-value]

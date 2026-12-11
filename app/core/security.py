@@ -11,23 +11,27 @@ care which door the request came through.
 """
 from __future__ import annotations
 
+import base64
 import re
+import threading
+import time
 from dataclasses import dataclass
+from typing import Any, Callable
 
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core import encryption
+from app.core import encryption, instances
 from app.core.config import Config
 from app.core.config_live import Holder
 from app.core.db import Store
-from app.core.error_codes import CODE_KEY_MINTING_OFF, CODE_NOT_ADMIN, CODE_NOT_AUTHENTICATED, CODE_NOT_FOUND, CODE_SESSION_ONLY, CODE_VIEW_ONLY, error_body
+from app.core.error_codes import CODE_INSTANCE_OFFLINE, CODE_RATE_LIMITED, CODE_KEY_MINTING_OFF, CODE_NOT_ADMIN, CODE_NOT_AUTHENTICATED, CODE_NOT_FOUND, CODE_SESSION_ONLY, CODE_VIEW_ONLY, error_body
 from app.models import utc_now
 from app.models.api_keys import APIKey, load_api_key, narrow_role
-from app.models.sessions import Session, load_session, touch_session
-from app.models.users import ROLE_ADMIN, ROLE_VIEWER, User, get_owner_id
+from app.models.sessions import DUMMY_SHA256, Session, destroy_session, load_session, touch_session
+from app.models.users import ROLE_ADMIN, ROLE_VIEWER, User, get_owner_id, is_admin_role
 
 # Auth method names, as reported by /api/me. Worth exposing so a client can
 # tell a browser session from a key without guessing.
@@ -53,7 +57,9 @@ class Actor:
 
     @property
     def is_admin(self) -> bool:
-        return self.role == ROLE_ADMIN
+        """admin, or instance_admin: anyone with admin powers. A key never
+        carries instance_admin, but a session of such an account does."""
+        return is_admin_role(self.role)
 
     @property
     def is_viewer(self) -> bool:
@@ -105,7 +111,9 @@ class Actor:
 
 
 def set_session_cookie(response: Response, cfg: Config, credential: str) -> None:
-    """Store the session credential encrypted with the server key. The server
+    """Store the session credential encrypted with the server key: the whole
+    three-part credential, so the scope travels inside the sealed value,
+    never beside it (spec INST-13). The server
     already checks the credential against the database, so the encryption is
     not what makes the session unforgeable -- it means the cookie is opaque to
     anyone reading it out of a browser profile or a proxy log, and that a
@@ -143,11 +151,225 @@ def decrypt_cookie(cfg: Config, raw: str) -> str:
 
 
 # ---------------------------------------------------------------------------
+# scopes: which database a request is bound to (spec 14-instances.md)
+#
+# A request belongs to at most one scope: an instance id, or "c" for control.
+# Only its credential chooses it (INST-6) -- never the path, a query
+# parameter, a header or the body -- and the request's handlers read that one
+# database and no other (get_store in app/routes/helpers.py). LoadActor binds
+# it from the cookie or the key; a public route handed a credential in its
+# body (a login link, an invite link, a two-factor challenge) binds it with
+# bind() before it reads anything. Whatever was borrowed is given back when
+# the request ends.
+# ---------------------------------------------------------------------------
+
+
+class Binding:
+    """What a request is bound to: its scope and database, and the release
+    functions of the instance databases it borrowed. One per request, made by
+    LoadActor and kept on request.state.binding."""
+
+    __slots__ = ("scope", "store", "releases", "offline")
+
+    def __init__(self) -> None:
+        self.scope = ""
+        self.store: Store | None = None
+        self.releases: list[Callable[[], None]] = []
+        # The credential named an instance being restored (spec INST-38).
+        self.offline = False
+
+    def bind(self, scope: str, store: Store, release: Callable[[], None]) -> None:
+        self.scope, self.store = scope, store
+        self.releases.append(release)
+
+    def release(self) -> None:
+        """Give back every database the request borrowed."""
+        releases, self.releases = self.releases, []
+        for give_back in releases:
+            give_back()
+
+
+def _nothing() -> None:
+    pass
+
+
+def scope_of(credential: object) -> str | None:
+    """The scope a credential names: "c" for control, an instance id, or ""
+    for a two-part credential from before instances. None for anything else,
+    which resolves nowhere."""
+    if not isinstance(credential, str):
+        return None
+    parts = credential.split(".")
+    if len(parts) == 2:
+        return ""
+    if len(parts) == 3 and (parts[0] == instances.CONTROL_SCOPE or instances.valid_iid(parts[0])):
+        return parts[0]
+    return None
+
+
+def open_scope(manager: instances.Manager, scope: str) -> tuple[Store, Callable[[], None]]:
+    """Borrow the database of a scope: control.db, an active instance, or, for
+    a two-part credential (scope ""), the one instance those still resolve in.
+    An unknown scope, an archived instance, and legacy credentials turned off
+    all raise instances.Unknown, which every caller answers exactly like a
+    wrong secret (spec INST-15); one being restored raises instances.Offline.
+    Synchronous: call it from a worker thread."""
+    if scope == instances.CONTROL_SCOPE:
+        return manager.control, _nothing
+    if scope == "":
+        iid, on = manager.legacy()
+        if not on:
+            raise instances.Unknown()
+        return manager.acquire(iid)
+    return manager.acquire(scope)
+
+
+def _legacy_scope(manager: instances.Manager) -> str:
+    return manager.legacy()[0]
+
+
+def note_legacy(manager: instances.Manager, kind: str, credential: str) -> None:
+    """Count a credential that just resolved, if it is a two-part one from
+    before instances, for the Instances screen (spec INST-16). kind is
+    "session", "key" or "link". Call it only once the credential was
+    accepted."""
+    parts = credential.strip().strip("/").split(".")
+    if len(parts) != 2 or parts[0] == "":
+        return
+    manager.note_legacy_use(kind, parts[0])
+
+
+def binding_from(request: Request) -> Binding | None:
+    return getattr(request.state, "binding", None)
+
+
+def bound_store(request: Request) -> Store | None:
+    """The database this request is bound to, or None when it is bound to
+    nothing, for code that works either way (the activity log, /api/me).
+    Handlers use get_store (app/routes/helpers.py), which never falls back."""
+    bound = binding_from(request)
+    return None if bound is None else bound.store
+
+
+def scope_from(request: Request) -> str | None:
+    """The request's scope: "c", an instance id, or None when it is bound to
+    nothing. A request with a two-part credential reports the instance those
+    resolve in."""
+    bound = binding_from(request)
+    if bound is None or bound.store is None:
+        return None
+    return bound.scope
+
+
+def in_control(request: Request) -> bool:
+    """True for a request bound to control.db."""
+    return scope_from(request) == instances.CONTROL_SCOPE
+
+
+def manager_from(request: Request) -> instances.Manager:
+    """control.db and every instance: request.app.state.instances."""
+    return request.app.state.instances
+
+
+def instance_of(request: Request) -> instances.Instance | None:
+    """The registry row of the request's instance; None in control or
+    unbound."""
+    scope = scope_from(request)
+    if not scope or scope == instances.CONTROL_SCOPE:
+        return None
+    return manager_from(request).get(scope)
+
+
+def bind(request: Request, credential: object) -> Store:
+    """Tie the request to the database a credential names, for a public route
+    that is handed a credential in its body -- a login link, an invite link, a
+    two-factor challenge -- before it reads anything (spec INST-7). Raises
+    instances.Unknown or instances.Offline for a scope that does not resolve;
+    the route answers as it would for a bad credential, after the same hash
+    work (login_tokens.dummy_compare for a login link). Synchronous: call it
+    from a worker thread (a plain-function @route handler runs in one)."""
+    scope = scope_of(credential.strip().strip("/") if isinstance(credential, str) else credential)
+    if scope is None:
+        raise instances.Unknown()
+    return bind_scope(request, scope)
+
+
+def bind_scope(request: Request, scope: str) -> Store:
+    """bind for a scope already known, such as the instance hint a sign-in
+    page set (INST-18).
+
+    A sign-in route may be reached by a browser already signed in somewhere
+    else: the request is then bound to that session's scope. Binding to
+    another scope moves the request there and forgets the actor, so nothing
+    after it reads one database with the other's account. The session it
+    leaves is ended by destroy_cookie_session, in its own database."""
+    manager = manager_from(request)
+    if scope == "":
+        scope = _legacy_scope(manager)
+    bound = binding_from(request)
+    if bound is None:
+        bound = request.state.binding = Binding()
+    if bound.store is not None and bound.scope == scope and scope != "":
+        return bound.store
+    if scope == "":
+        raise instances.Unknown()
+    store, release = open_scope(manager, scope)
+    if bound.store is not None and bound.scope != scope:
+        request.state.actor = None
+    bound.bind(scope, store, release)
+    return store
+
+
+# The cookie /i/{scope} sets: which scope the password form on the sign-in
+# page is for (spec INST-18). Not a secret.
+HINT_COOKIE = "instance_hint"
+HINT_MAX_AGE_SECONDS = 30 * 24 * 60 * 60
+
+
+def set_hint(response: Response, cfg: Config, scope: str) -> None:
+    """Remember scope for the sign-in page, or forget it when scope is not
+    shaped like one."""
+    if scope != instances.CONTROL_SCOPE and not instances.valid_iid(scope):
+        response.delete_cookie(HINT_COOKIE, path="/", secure=cfg.secure_cookies, httponly=True, samesite="strict")
+        return
+    response.set_cookie(HINT_COOKIE, scope, max_age=HINT_MAX_AGE_SECONDS, path="/", secure=cfg.secure_cookies, httponly=True, samesite="strict")
+
+
+def hint_scope(request: Request) -> str:
+    """The scope the password form is for: the instance_hint cookie, or with
+    none, the only instance when there is exactly one (INST-19). "" means
+    none: it answers like an unknown scope."""
+    scope = request.cookies.get(HINT_COOKIE, "")
+    if scope == instances.CONTROL_SCOPE or instances.valid_iid(scope):
+        return scope
+    return manager_from(request).only() or ""
+
+
+def fake_salt(cfg: Config, scope: str) -> str:
+    """The stand-in salt for a scope that does not resolve, so the sign-in
+    page cannot tell a real instance from a made-up one (INST-19). Stable per
+    scope, and shaped like passwords.install_salt's."""
+    mac = encryption.hmac_sha256_hex(encryption.subkey(cfg.secret_key, "fake-salt"), scope)
+    return base64.urlsafe_b64encode(bytes.fromhex(mac)[:16]).rstrip(b"=").decode("ascii")
+
+
+def account_key(request: Request, user_id: int) -> tuple[str, int]:
+    """Names an account for a guess limiter (models.attempts): account ids
+    repeat across instances, so the scope goes with them (INST-10)."""
+    return (scope_from(request) or "", user_id)
+
+
+def name_key(request: Request, name: str) -> str:
+    """account_key for a username."""
+    return f"{scope_from(request) or ''}|{name}"
+
+
+# ---------------------------------------------------------------------------
 # resolving the caller
 # ---------------------------------------------------------------------------
 
 
-def _resolve_session(store: Store, cfg: Config, cookies: dict[str, str]) -> Actor | None:
+def _resolve_session(manager: instances.Manager, cfg: Config, cookies: dict[str, str], bound: Binding) -> Actor | None:
     raw = cookies.get(cfg.session_cookie_name, "")
     if raw == "":
         return None
@@ -155,16 +377,81 @@ def _resolve_session(store: Store, cfg: Config, cookies: dict[str, str]) -> Acto
         credential = decrypt_cookie(cfg, raw)
     except (encryption.CipherTextError, encryption.BadKeyError):
         return None
+    scope = scope_of(credential)
+    if scope is None:
+        return None
+    try:
+        store, release = open_scope(manager, scope)
+    except instances.Offline:
+        bound.offline = True
+        return None
+    except instances.Unknown:
+        _dummy_sha256(credential)
+        return None
     loaded = load_session(store, credential)
     if loaded is None:
+        release()
         return None
+    if scope == "":
+        note_legacy(manager, "session", credential)
+    bound.bind(scope or _legacy_scope(manager), store, release)
     session, user = loaded
     extended = touch_session(store, session, cfg.session_ttl_seconds, cfg.session_max_age_seconds)
     return Actor(user=user, role=user.role, session=session, session_extended=extended)
 
 
-def _resolve_api_key(store: Store, cfg: Config, authorization: str) -> Actor | None:
-    """Reads "Authorization: Bearer <id>.<secret>".
+def _dummy_sha256(credential: str) -> None:
+    """The hash work a lookup that found a record does, for one refused
+    before it (spec INST-15)."""
+    encryption.constant_time_equal(DUMMY_SHA256, encryption.sha256_hex(credential.rpartition(".")[2]))
+
+
+def load_cookie_session(manager: instances.Manager, cfg: Config, raw: str) -> tuple[Store, Session, User, str, Callable[[], None]] | None:
+    """The session a stored cookie value names, with the database it lives
+    in, for code that is not a request through LoadActor: signing in on a
+    browser that already holds a session (AUTH-10). Returns (store, session,
+    user, credential, release), and release must be called; None for no live
+    session. Synchronous."""
+    try:
+        credential = decrypt_cookie(cfg, raw)
+    except (encryption.CipherTextError, encryption.BadKeyError):
+        return None
+    scope = scope_of(credential)
+    if scope is None:
+        return None
+    try:
+        store, release = open_scope(manager, scope)
+    except instances.InstanceError:
+        return None
+    loaded = load_session(store, credential)
+    if loaded is None:
+        release()
+        return None
+    return store, loaded[0], loaded[1], credential, release
+
+
+def destroy_cookie_session(manager: instances.Manager, cfg: Config, raw: str) -> None:
+    """Delete the session a stored cookie value names, in the database it
+    lives in, whatever the request is bound to now. Synchronous."""
+    try:
+        credential = decrypt_cookie(cfg, raw)
+    except (encryption.CipherTextError, encryption.BadKeyError):
+        return
+    scope = scope_of(credential)
+    if scope is None:
+        return
+    try:
+        store, release = open_scope(manager, scope)
+    except instances.InstanceError:
+        return
+    try:
+        destroy_session(store, credential)
+    finally:
+        release()
+
+
+def _resolve_api_key(manager: instances.Manager, cfg: Config, authorization: str, bound: Binding) -> Actor | None:
+    """Reads "Authorization: Bearer <scope>.<id>.<secret>".
 
     One header and one scheme, deliberately: a second accepted spelling (an
     X-API-Key, a query parameter) is a second code path to audit, and a
@@ -179,9 +466,30 @@ def _resolve_api_key(store: Store, cfg: Config, authorization: str) -> Actor | N
     parts = authorization.split()
     if len(parts) != 2 or parts[0].lower() != "bearer":
         return None
-    loaded = load_api_key(store, parts[1])
-    if loaded is None:
+    credential = parts[1]
+    scope = scope_of(credential)
+    if scope is None:
         return None
+    try:
+        store, release = open_scope(manager, scope)
+    except instances.Offline:
+        bound.offline = True
+        return None
+    except instances.Unknown:
+        _dummy_sha256(credential)
+        return None
+    loaded = load_api_key(store, credential)
+    if loaded is None:
+        release()
+        return None
+    scope = scope or _legacy_scope(manager)
+    # An instance the owner switched keys off for believes none (INST-32).
+    instance = manager.get(scope)
+    if instance is not None and instance.auth_overrides.api_keys_off:
+        release()
+        return None
+    bound.bind(scope, store, release)
+    note_legacy(manager, "key", credential)
     key, user = loaded
     # The ceiling, applied per request. See narrow_role: the stored role is
     # what was asked for, this is what is granted.
@@ -197,26 +505,104 @@ def _has_bearer(authorization: str) -> bool:
     return authorization.strip() != ""
 
 
-def resolve_actor(store: Store, cfg: Config, cookies: dict[str, str], authorization: str) -> Actor | None:
+def resolve_actor(manager: instances.Manager, cfg: Config, cookies: dict[str, str], authorization: str, bound: Binding) -> Actor | None:
     """An Authorization: Bearer header decides it: the request is that key or
     no one, and the cookie is not read. Otherwise the cookie. A script using
     a narrow key must not quietly run as the full account whose cookie
     happens to be in the jar, and a bad key is no one, not the cookie.
+
+    The credential names its scope (INST-14), and the database it is looked
+    up in is that scope's alone; a found one is bound to the request (bound).
 
     The CSRF rule below stays sound: a header is never ambient -- a page on
     another site cannot add one without a CORS preflight this server does not
     answer -- and a request that skips the token check by carrying a key
     needed that key to begin with."""
     if _has_bearer(authorization):
-        return _resolve_api_key(store, cfg, authorization)
-    return _resolve_session(store, cfg, cookies)
+        return _resolve_api_key(manager, cfg, authorization, bound)
+    return _resolve_session(manager, cfg, cookies, bound)
+
+
+def api_path(path: str) -> bool:
+    """A path the API answers, rather than the page."""
+    return path == "/api" or path.startswith("/api/") or path == "/mcp" or path.startswith("/mcp/")
+
+
+# The API paths a control credential reaches: the caller's own account,
+# sessions, keys and two-factor; the owner's screens; and what any page needs
+# (spec INST-8). Every other /api path, and /mcp, answers 404 to control. Deny
+# by default: an app route is unreachable from control until it is added here.
+CONTROL_PREFIXES = (
+    "/api/account/",
+    "/api/bulk/account/",
+    "/api/keys",
+    "/api/owner/",
+    "/api/login",
+    "/api/join/",
+)
+
+CONTROL_PATHS = frozenset({
+    "/api/me",
+    "/api/logout",
+    "/api/language",
+    "/api/health",
+    "/api/ready",
+    "/api/api.json",
+    "/api/api.md",
+    "/api/mcp.json",
+    "/api/mcp.md",
+    "/api/logs/events",
+    # Live reload of the frontend's own files (app/core/live_reload.py): no data.
+    "/api/live",
+})
+
+
+def control_allowed(method: str, path: str) -> bool:
+    """Whether a control credential may call method path. Pages and static
+    files are always fine: they hold no data."""
+    if not path.startswith("/api/") and path not in ("/api", "/mcp", "/metrics"):
+        return True
+    if path in CONTROL_PATHS:
+        return True
+    return any(path.startswith(prefix) for prefix in CONTROL_PREFIXES)
+
+
+class _Budgets:
+    """Each instance's requests this minute, for its requests_per_minute
+    (spec INST-32)."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._counts: dict[str, tuple[float, int]] = {}
+
+    def over(self, iid: str, limit: int) -> int:
+        """Count one request; the seconds to wait when it is over, or 0."""
+        if limit <= 0:
+            return 0
+        now = time.monotonic()
+        with self._lock:
+            start, count = self._counts.get(iid, (now, 0))
+            if now - start >= 60:
+                start, count = now, 0
+            count += 1
+            self._counts[iid] = (start, count)
+        if count > limit:
+            return int(60 - (now - start)) + 1
+        return 0
 
 
 class LoadActor:
     """Runs on every request. It resolves the caller once and stashes the
     result on request.state, so a handler and a guard asking "who is this" do
-    not cost two database reads. It never rejects anything -- that is the
-    guards' job -- because plenty of routes are fine for anonymous visitors.
+    not cost two database reads. It also binds the request to the one
+    database its credential names (request.state.binding), and gives back
+    whatever the request borrowed when it ends, in a finally.
+
+    It never rejects anything for being anonymous -- that is the guards' job
+    -- because plenty of routes are fine for anonymous visitors. What it does
+    refuse is what only the scope decides: an instance being restored (503
+    instance_offline, INST-38), an instance past its requests_per_minute (429,
+    INST-32), and a control credential outside control_allowed (404, INST-8).
 
     The lookup touches SQLite, so it runs in a worker thread rather than on
     the event loop.
@@ -224,21 +610,58 @@ class LoadActor:
     It reads the running configuration per request: whether API keys are
     believed at all (auth.api_keys) can change while the server runs."""
 
-    def __init__(self, app: ASGIApp, store: Store, settings: Holder) -> None:
+    def __init__(self, app: ASGIApp, manager: instances.Manager, settings: Holder) -> None:
         self.app = app
-        self.store = store
+        self.manager = manager
         self.settings = settings
+        self.budgets = _Budgets()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http":
-            request = Request(scope)
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+        request = Request(scope)
+        bound = Binding()
+        request.state.binding = bound
+        try:
+            cfg = self.settings.get()
             actor = await run_in_threadpool(
-                resolve_actor, self.store, self.settings.get(), dict(request.cookies), request.headers.get("authorization", "")
+                resolve_actor, self.manager, cfg, dict(request.cookies), request.headers.get("authorization", ""), bound
             )
             request.state.actor = actor
+            refusal = self._refusal(request, actor, bound, cfg)
+            if refusal is not None:
+                await refusal(scope, receive, send)
+                return
             if actor is not None and actor.session_extended:
-                send = self._sending_cookie(send, request.cookies[self.settings.get().session_cookie_name], actor.session)
-        await self.app(scope, receive, send)
+                send = self._sending_cookie(send, request.cookies[cfg.session_cookie_name], actor.session)
+            await self.app(scope, receive, send)
+        finally:
+            bound.release()
+
+    def _refusal(self, request: Request, actor: Actor | None, bound: Binding, cfg: Config) -> Response | None:
+        path = request.url.path
+        # A credential for an instance being restored is answered 503 without
+        # its secret being checked: only someone who already holds the
+        # instance id learns that a restore is running (spec INST-38). The
+        # page itself still loads, so it can say so.
+        if bound.offline and actor is None and api_path(path):
+            response = _refuse(503, "this instance is being restored", CODE_INSTANCE_OFFLINE)
+            response.headers["Retry-After"] = "30"
+            return response
+        # An instance past its requests_per_minute waits, so one busy
+        # instance cannot starve the others (spec INST-32).
+        instance = instance_of(request)
+        if instance is not None:
+            wait = self.budgets.over(instance.iid, instance.effective(cfg.instances).requests_per_minute)
+            if wait > 0:
+                response = _refuse(429, "too many requests", CODE_RATE_LIMITED)
+                response.headers["Retry-After"] = str(wait)
+                return response
+        # Control reaches only the owner's own screens (spec INST-8).
+        if in_control(request) and not control_allowed(request.method, path):
+            return _refuse(404, "not_found", CODE_NOT_FOUND)
+        return None
 
     def _sending_cookie(self, send: Send, sealed: str, session: Session) -> Send:
         """The browser drops the cookie at its own expiry, so extending only
@@ -454,47 +877,141 @@ class ViewOnly:
         await self.app(scope, receive, send)
 
 
-class RequireOwner(Guard):
-    """Lets through only the owner, signed in from a browser. It guards the
-    activity log (app/routes/logs.py), which shows what every account did --
-    including the other admins, which is exactly why they cannot read it.
-    Everyone else, any API key included, gets the 404 an unknown route gets:
-    the Logs screen is not something to advertise.
+def is_owner(request: Request) -> bool:
+    """The owner's own session: in control, or as the seat in an instance.
+    Container-level figures and powers go only to it (spec INST-28). Reads
+    SQLite: call it from a worker thread."""
+    actor = actor_from(request)
+    if actor is None or actor.via_api_key or not actor.is_admin:
+        return False
+    store = bound_store(request)
+    if store is None:
+        return False
+    owner_id = get_owner_id(store)
+    return owner_id is not None and owner_id == actor.user.id
 
-    A session, not a key: the log holds every account's IP addresses and
-    activity, and a key is a credential that lives in files. An app that
-    wants the log readable by a script should add a narrow export,
-    knowingly.
 
-    Finding the owner reads SQLite, so unlike the guards above this one runs
-    its check in a worker thread."""
+def is_control_key(request: Request) -> bool:
+    """An admin-role API key of a service account, in control: the key
+    ProjectPortal holds for the whole container (spec INST-33)."""
+    actor = actor_from(request)
+    if actor is None or actor.api_key is None or not in_control(request):
+        return False
+    return actor.user.is_service and actor.api_key.role == ROLE_ADMIN
+
+
+def is_instance_admin(request: Request) -> bool:
+    """An instance admin's own session, inside its instance, or the owner's
+    (is_owner). Reads SQLite: call it from a worker thread."""
+    actor = actor_from(request)
+    if actor is None or actor.via_api_key:
+        return False
+    if actor.user.is_instance_admin and not actor.user.disabled and not in_control(request):
+        return True
+    return is_owner(request)
+
+
+class _ThreadGuard:
+    """A guard whose check reads SQLite, so it runs in a worker thread.
+    Refused requests get the 404 an unknown route gets."""
 
     statuses = (404,)
 
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    @staticmethod
+    def allowed(request: Request) -> bool:  # pragma: no cover - overridden
+        raise NotImplementedError
+
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        request = Request(scope)
-        actor = actor_from(request)
-        allowed = actor is not None and not actor.via_api_key and actor.is_admin
-        if allowed:
-            owner_id = await run_in_threadpool(get_owner_id, request.app.state.store)
-            allowed = owner_id is not None and owner_id == actor.user.id
-        if not allowed:
+        if not await run_in_threadpool(self.allowed, Request(scope)):
             await _refuse(404, "not_found", CODE_NOT_FOUND)(scope, receive, send)
             return
         await self.app(scope, receive, send)
 
 
-def still_owner(store: Store, credential: str) -> bool:
-    """Whether a session is still the owner's, for something that outlives the
-    request that was let in: an open stream, which RequireOwner checked once.
-    Straight to load_session, not through resolve_actor: it must not touch
-    last_seen_at, since a stream staying open is not the person being there,
-    and an API key has no business answering for a session that ended."""
-    loaded = load_session(store, credential)
-    if loaded is None:
+class RequireOwner(_ThreadGuard):
+    """Lets through only the owner, signed in from a browser: in control, or
+    as the seat inside an instance (is_owner). It guards what reaches outside
+    one instance (spec INST-28) -- config.yaml, backups, webhooks, the portal
+    connection -- and the owner's own switches. Everyone else, any API key
+    included, gets the 404 an unknown route gets: those screens are not
+    something to advertise.
+
+    A session, not a key: these reach the whole container, and a key is a
+    credential that lives in files."""
+
+    allowed = staticmethod(is_owner)
+
+
+class RequireInstanceAdmin(_ThreadGuard):
+    """Lets through an instance admin or the owner, signed in from a browser:
+    the powers that stay inside one instance (spec INST-29), such as reading
+    its activity log. Everyone else, any API key included, gets the 404 an
+    unknown route gets, as with RequireOwner."""
+
+    allowed = staticmethod(is_instance_admin)
+
+
+class RequireControl(Guard):
+    """Lets through only a request in control scope. It goes on the owner's
+    Instances screen, so nothing inside an instance, its seat included,
+    learns that another exists: they get the 404 an unknown route gets (spec
+    INST-22, INST-28)."""
+
+    statuses = (404,)
+
+    def refuse(self, request: Request) -> Response | None:
+        if not in_control(request):
+            return _refuse(404, "not_found", CODE_NOT_FOUND)
+        return None
+
+
+def owner_or_control_key(request: Request) -> bool:
+    """is_owner, or is_control_key. Reads SQLite: call it from a worker
+    thread."""
+    return is_owner(request) or is_control_key(request)
+
+
+class RequireOwnerOrControlKey(_ThreadGuard):
+    """RequireOwner for the Instances routes a control key may also call:
+    listing, creating and renaming instances, and appointing their instance
+    admins (spec INST-33). It lets through the owner's
+    own session, or an admin-role API key of a service account in control,
+    which is how ProjectPortal holds one. Every other Instances route stays
+    the owner's session's alone. Anyone else gets the 404 an unknown route
+    gets. It runs after RequireAdmin and RequireControl."""
+
+    allowed = staticmethod(owner_or_control_key)
+
+
+def still_reads_logs(manager: instances.Manager, credential: str) -> bool:
+    """RequireInstanceAdmin for the Logs screen's stream, which is only
+    checked when it connects. credential is the session it connected with:
+    the owner's, or an instance admin's inside their instance. Straight to
+    load_session, not through resolve_actor: it must not touch last_seen_at,
+    since a stream staying open is not the person being there, and an API
+    key has no business answering for a session that ended. Synchronous."""
+    scope = scope_of(credential)
+    if scope is None:
         return False
-    _, user = loaded
-    return user.role == ROLE_ADMIN and get_owner_id(store) == user.id
+    try:
+        store, release = open_scope(manager, scope)
+    except instances.InstanceError:
+        return False
+    try:
+        loaded = load_session(store, credential)
+        if loaded is None:
+            return False
+        user = loaded[1]
+        if not user.is_admin or user.disabled:
+            return False
+        if user.is_instance_admin and scope != instances.CONTROL_SCOPE:
+            return True
+        return get_owner_id(store) == user.id
+    finally:
+        release()
 
 
 def log_actor(actor: Actor | None) -> dict:

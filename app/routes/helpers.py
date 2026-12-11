@@ -25,7 +25,7 @@ from app.core.config_live import Holder
 from app.core.db import Store
 from app.core.middleware import internal_error
 from app.models import RestoreError, RestoreForbiddenError, RestoreGoneError, RestoreOutrankedError
-from app.core.error_codes import CODE_INVALID, CODE_OWNER_PROTECTED, CODE_OWNER_REQUIRED, CODE_SERVICE_ACCOUNT, CODE_SESSION_ONLY, error_body
+from app.core.error_codes import CODE_INVALID, CODE_OWNER_PROTECTED, CODE_OWNER_REQUIRED, CODE_SERVICE_ACCOUNT, CODE_SESSION_ONLY, Coded, error_body
 from app.models.users import OwnerProtectedError, OwnerRequiredError, ServiceAccountError
 
 run = run_in_threadpool
@@ -58,7 +58,18 @@ DateTime = Annotated[str, Meta(extra_json_schema={"format": "date-time"})]
 
 
 def get_store(request: Request) -> Store:
-    return request.app.state.store
+    """The one database this request may read: its own instance's, or
+    control.db for the owner's own screens (spec INST-7). LoadActor binds it
+    from the credential, or a public sign-in route from the credential in its
+    body (security.bind). Asking for it on a request bound to none is a
+    programming error: it answers 500, logged, and never falls back to any
+    database."""
+    from app.core.security import bound_store  # here: security imports this module's neighbours
+
+    store = bound_store(request)
+    if store is None:
+        raise Refused.internal("get_store: this request is bound to no database (a sign-in route must call security.bind first)")
+    return store
 
 
 def get_settings(request: Request) -> Holder:
@@ -148,6 +159,11 @@ def sorted_page(rows: list[Any], field: str, direction: str, page: Page) -> dict
 # and no handler accidentally leaks internal detail.
 
 
+# The Retry-After on a 503 refusal, as the credential check gives one for an
+# instance being restored.
+UNAVAILABLE_RETRY_SECONDS = "30"
+
+
 class Refused(Exception):
     """A rule saying no, kept apart from how it is delivered: a route sends it
     as a status and an error body (response), an MCP tool as a tool error with
@@ -171,9 +187,13 @@ class Refused(Exception):
         return refused
 
     def response(self, request: Request | None = None) -> JSONResponse:
-        if self.status >= 500 and request is not None:
+        # A failure on our side is a 500 whose cause goes to the log. A 5xx
+        # stated on purpose, with a code (503 instance_offline), is an answer,
+        # and goes out as it is.
+        if self.status >= 500 and not self.code and request is not None:
             return server_error(request, self.cause)
-        return JSONResponse(error_body(self.status, self.message, self.code, **self.extra), status_code=self.status)
+        headers = {"Retry-After": UNAVAILABLE_RETRY_SECONDS} if self.status == 503 else None
+        return JSONResponse(error_body(self.status, self.message, self.code, **self.extra), status_code=self.status, headers=headers)
 
 
 @contextmanager
@@ -189,6 +209,10 @@ def act_on_refusals(what: str) -> Iterator[None]:
         raise Refused(403, f"only the owner can {what} an admin account", code=CODE_OWNER_REQUIRED) from None
     except ServiceAccountError:
         raise service_account_refusal() from None
+    except Coded as stated:
+        # A rule the model states with its own answer, such as the owner's
+        # seat having no login link of its own (spec INST-21).
+        raise Refused(stated.status, stated.message, code=stated.code) from None
 
 
 def refuse_key_born(request: Request) -> None:

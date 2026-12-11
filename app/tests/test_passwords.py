@@ -16,7 +16,7 @@ try:
 except (ImportError, RuntimeError) as missing:  # Starlette raises RuntimeError
     raise unittest.SkipTest(f"needs httpx2 (pip install httpx2): {missing}")
 
-from app.core import assets, db, encryption, language
+from app.core import assets, db, encryption, instances, language
 from app.core.static_files import StaticServer
 from app.main import build_app
 from app.models import credentials, login_tokens, users
@@ -54,9 +54,18 @@ class AuthRoutesTestCase(unittest.TestCase):
         self.set_config(passwords_enabled=True)
         self.set_config(two_factor_enabled=True)
         # encrypt_at_rest off, so a test can see what a record really holds.
-        self.store = db.open_store(self.cfg.database_path, self.cfg.secret_key, False)
+        self.set_config(encrypt_at_rest=False)
+        self.cfg = self.holder.get()
+        self.holder._boot = self.cfg
+        self.manager = instances.Manager.open(self.cfg)
+        self.addCleanup(self.manager.close)
+        self.store, release = self.manager.acquire(self.manager.create("Test").iid)
+        self.addCleanup(release)
         bundle = assets.resolve(self.cfg.static_dir, self.cfg.language_file)
-        app = build_app(self.holder, self.store, language.parse(bundle.language_yaml), StaticServer(bundle.static_dir))
+        app = build_app(self.holder, self.manager, language.parse(bundle.language_yaml), StaticServer(bundle.static_dir))
+        # The instance's seat has no password or two-factor of its own, so
+        # "Owner" here is an ordinary admin of the instance.
+        self.seat = users.get_user(self.store, users.get_owner_id(self.store))
         self.owner = users.create_user(self.store, "Owner", users.ROLE_ADMIN)
         self.alice = users.create_user(self.store, "Alice", users.ROLE_USER)
         self.app = app
@@ -173,7 +182,7 @@ class PasswordTest(AuthRoutesTestCase):
 
     def test_the_owner_blocks_one_account(self) -> None:
         alice = self.sign_in_with_link(self.alice.id)
-        owner = self.sign_in_with_link(self.owner.id)
+        owner = self.sign_in_with_link(self.seat.id)
         self.set_password(alice, "alice", "correct horse")
 
         path = f"/api/owner/users/{self.alice.id}/password-access"
@@ -252,7 +261,7 @@ class TwoFactorTest(AuthRoutesTestCase):
         # This store has encrypt_at_rest off, so the record is plain JSON.
         record = self.store.get(db.BUCKET_USERS, self.alice.id)
         self.assertNotIn(secret, str(record))
-        self.assertEqual(encryption.xchacha_decrypt_string(encryption.subkey(self.cfg.secret_key, encryption.PURPOSE_TOTP), record["totp_secret"]), secret)
+        self.assertEqual(encryption.xchacha_decrypt_string(encryption.subkey(self.store.root, encryption.PURPOSE_TOTP), record["totp_secret"]), secret)
 
     def test_a_login_link_asks_for_the_code(self) -> None:
         alice = self.sign_in_with_link(self.alice.id)
@@ -416,23 +425,24 @@ class TwoFactorTest(AuthRoutesTestCase):
     def test_reset_rules(self) -> None:
         second_admin = users.create_user(self.store, "Second", users.ROLE_ADMIN)
         admin_client = self.sign_in_with_link(second_admin.id)
-        owner_client = self.sign_in_with_link(self.owner.id)
+        # The seat is the owner here; it has no two-factor of its own.
+        owner_client = self.sign_in_with_link(self.seat.id)
         alice = self.sign_in_with_link(self.alice.id)
         self.enrol(alice)
-        self.enrol(owner_client)
         self.enrol(admin_client)
 
         def reset(client: TestClient, user_id: int) -> int:
             path = f"/api/admin/users/{user_id}/reset-two-factor"
             return client.post(path, json={"csrf_token": self.csrf(client)}).status_code
 
-        self.assertEqual(reset(admin_client, self.owner.id), 403)
+        self.assertEqual(reset(admin_client, self.seat.id), 403)
         self.assertEqual(reset(admin_client, second_admin.id), 400)
-        self.assertEqual(reset(owner_client, self.owner.id), 400)
+        self.assertEqual(reset(owner_client, self.seat.id), 400)
         self.assertEqual(reset(admin_client, self.alice.id), 200)
         self.assertEqual(reset(owner_client, second_admin.id), 200)
         self.assertFalse(two_factor.is_on(users.get_user(self.store, self.alice.id)))
         # The CLI may do what the web may not.
+        self.enrol(self.sign_in_with_link(self.owner.id))
         self.assertTrue(credentials.reset_two_factor(self.store, self.owner.id, None))
         self.assertFalse(two_factor.is_on(users.get_user(self.store, self.owner.id)))
 

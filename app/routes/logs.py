@@ -1,8 +1,11 @@
-"""The activity log's endpoints (see app/core/logs.py). Reading it is the
-owner's alone, under /api/owner/logs (RequireOwner); writing to it from the
-page -- what track.js sends -- is any signed-in user's, at /api/logs/events,
-since what they do is what gets logged. audit() and audit_as() are how the
-other route modules write auth and admin entries."""
+"""The activity log's endpoints (see app/core/logs.py). Each reads the log of
+the request's own scope (scope_logger): the control log in control, an
+instance's own inside it (spec INST-29). Reading it, under /api/owner/logs, is
+the owner's and, for their instance, its instance admins'; deleting from it,
+pruning and the settings are the owner's alone. Writing to it from the page --
+what track.js sends -- is any signed-in user's, at /api/logs/events, since
+what they do is what gets logged. audit() and audit_as() are how the other
+route modules write auth and admin entries, to the request's scope."""
 from __future__ import annotations
 
 from typing import Any
@@ -18,12 +21,20 @@ from typing import Annotated, ClassVar
 from msgspec import Meta
 from starlette.responses import Response, StreamingResponse
 
-from app.apidocs import OWNER, PATH, QUERY, Reply, route
+from app.apidocs import INSTANCE_ADMIN, OWNER, PATH, QUERY, Reply, route
 from app.apidocs import Request as RequestType
 from app.core import logs, request_id, sse
 from app.core.config import trusted_proxy_networks
 from app.core.middleware import client_ip
-from app.core.security import actor_fields, actor_from, decrypt_cookie, log_actor, still_owner
+from app.core.security import (
+    actor_fields,
+    actor_from,
+    decrypt_cookie,
+    log_actor,
+    manager_from,
+    scope_from,
+    still_reads_logs,
+)
 from app.models import ip_names, users
 from app.routes.helpers import PAGE_DEFAULT, DateTime, Limit, Refused, error, get_config, get_store, run
 
@@ -38,7 +49,23 @@ UI_ACTIONS = {"session_start", "nav", "click", "submit", "undo", "redo", "error"
 
 
 def get_logs(request: Request) -> logs.Logger:
+    """The control log, which every scope's log hangs from: what writes go
+    through, since an entry's own scope picks the log (Logger.log)."""
     return request.app.state.logs
+
+
+def scope_logger(request: Request) -> logs.Logger:
+    """The log of the request's own scope. An instance with no log any more
+    (archived as the request ran) answers 404."""
+    logger = get_logs(request).for_scope(scope_from(request) or "")
+    if logger is None:
+        raise Refused(404, "not found")
+    return logger
+
+
+def is_instance_admin(request: Request) -> bool:
+    actor = actor_from(request)
+    return actor is not None and actor.role == users.ROLE_INSTANCE_ADMIN
 
 
 def _settings(logger: logs.Logger) -> dict[str, Any]:
@@ -77,14 +104,18 @@ class LogDays(Reply):
     days: list[dict[str, Any]]
     total_bytes: int
     dropped: int
-    settings: dict[str, Any]
+    settings: Annotated[dict[str, Any] | None, Meta(description="config.yaml's logs settings, for the owner only; null for an instance admin.")]
 
 
-@route("GET /api/owner/logs/days", summary="The days on record", tag="Owner", role=OWNER, feature="logs")
+@route(
+    "GET /api/owner/logs/days", summary="The days on record", tag="Owner",
+    role=INSTANCE_ADMIN, feature="logs", errors=(404,),
+)
 def list_log_days(request: Request, body: LogSearch) -> LogDays:
-    logger = get_logs(request)
+    logger = scope_logger(request)
     days, total = logger.days(_query(request, body.q))
-    return LogDays(days=days, total_bytes=total, dropped=logger.dropped, settings=_settings(logger))
+    settings = None if is_instance_admin(request) else _settings(logger)
+    return LogDays(days=days, total_bytes=total, dropped=logger.dropped, settings=settings)
 
 
 class DatePath(RequestType):
@@ -109,19 +140,19 @@ class LogDay(Reply):
 
 @route(
     "GET /api/owner/logs/days/{date}", summary="One day's entries",
-    tag="Owner", role=OWNER, feature="logs",
+    tag="Owner", role=INSTANCE_ADMIN, feature="logs", errors=(404,),
 )
 def get_log_day(request: Request, body: GetLogDay) -> LogDay:
     if not logs.valid_day(body.date):
         raise Refused(400, "bad_day")
     before = -1 if body.before is None else body.before
-    records, following = get_logs(request).read_day(body.date, _query(request, body.q), before, body.limit)
+    records, following = scope_logger(request).read_day(body.date, _query(request, body.q), before, body.limit)
     return LogDay(date=body.date, entries=records, next=following)
 
 
 @route(
     "GET /api/owner/logs/days/{date}/download", summary="One day's entries as a file",
-    tag="Owner", role=OWNER, feature="logs", reply_type="application/x-ndjson",
+    tag="Owner", role=INSTANCE_ADMIN, feature="logs", reply_type="application/x-ndjson", errors=(404,),
 )
 async def download_log_day(request: Request, body: DatePath) -> Response:
     """A day as plain JSON lines, decrypted: the file a person can grep, or
@@ -132,7 +163,7 @@ async def download_log_day(request: Request, body: DatePath) -> Response:
     if not logs.valid_day(day):
         raise Refused(400, "bad_day")
     return StreamingResponse(
-        get_logs(request).download(day, await run(_query, request)),
+        scope_logger(request).download(day, await run(_query, request)),
         media_type="application/x-ndjson",
         headers={"Content-Disposition": f'attachment; filename="logs-{day}.jsonl"'},
     )
@@ -144,11 +175,11 @@ class DeletedReply(Reply):
 
 @route(
     "POST /api/owner/logs/days/{date}/delete", summary="Delete one day",
-    tag="Owner", role=OWNER, feature="logs", errors=(409,),
+    tag="Owner", role=OWNER, feature="logs", errors=(404, 409),
 )
 def delete_log_day(request: Request, body: DatePath) -> DeletedReply:
     try:
-        get_logs(request).delete_day(body.date)
+        scope_logger(request).delete_day(body.date)
     except logs.BadDayError as refusal:
         raise Refused(400, str(refusal)) from None
     except logs.TodayError as refusal:
@@ -169,10 +200,10 @@ class PruneResult(Reply):
 
 @route(
     "POST /api/owner/logs/prune", summary="Apply the retention rules now",
-    tag="Owner", role=OWNER, feature="logs",
+    tag="Owner", role=OWNER, feature="logs", errors=(404,),
 )
 def prune_logs(request: Request) -> PruneResult:
-    result = get_logs(request).prune()
+    result = scope_logger(request).prune()
     audit(request, logs.KIND_ADMIN, "logs pruned", {"compressed": result["compressed"], "deleted": result["deleted"]})
     return PruneResult(**result)
 
@@ -190,7 +221,7 @@ class IPNames(Reply):
 
 @route(
     "GET /api/owner/logs/ip-names", summary="What the owner calls addresses",
-    tag="Owner", role=OWNER, feature="logs", errors=(403,),
+    tag="Owner", role=INSTANCE_ADMIN, feature="logs", errors=(403,),
 )
 def list_ip_names(request: Request) -> IPNames:
     """Everything the owner has named. It is short by nature, so unlike the lists
@@ -215,7 +246,7 @@ class SetIPNameReply(Reply):
 
 @route(
     "POST /api/owner/logs/ip-names", summary="Name an address or a range, or rename one",
-    tag="Owner", role=OWNER, feature="logs",
+    tag="Owner", role=INSTANCE_ADMIN, feature="logs",
 )
 def set_ip_name(request: Request, body: SetIPName) -> SetIPNameReply:
     """Names an address or a range, or renames one. The answer gives the target
@@ -236,7 +267,7 @@ class DeleteIPName(RequestType):
 
 @route(
     "POST /api/owner/logs/ip-names/delete", summary="Take a name off an address or a range",
-    tag="Owner", role=OWNER, feature="logs",
+    tag="Owner", role=INSTANCE_ADMIN, feature="logs",
 )
 def delete_ip_name(request: Request, body: DeleteIPName) -> DeletedReply:
     """Takes a name away. Its target is in the body, because a range has a slash
@@ -251,27 +282,30 @@ def delete_ip_name(request: Request, body: DeleteIPName) -> DeletedReply:
 
 @route(
     "GET /api/owner/logs/stream", summary="New log entries as they happen",
-    tag="Owner", role=OWNER, feature="logs", reply_type="text/event-stream",
+    tag="Owner", role=INSTANCE_ADMIN, feature="logs", reply_type="text/event-stream", errors=(404,),
 )
 async def stream_log_changes(request: Request, body: LogSearch) -> Response:
     """The Logs screen's live tail: "something changed" nudges, and logs.js
     runs its normal refresh. Sending the entries themselves would need a
     second filter and paging path through the same data. This route is under
     /api/owner/logs, so RequestLog skips it and the stream cannot feed itself.
+    Each scope has its own hub, so a page is nudged only by its own log.
 
-    RequireOwner let this in once. The cookie is kept to ask again every tick,
+    The guard let this in once. The cookie is kept to ask again every tick,
     because the session can end while the stream stays open."""
     if request.method == "HEAD":
         return Response(headers=sse.HEADERS)
-    cfg, store = get_config(request), get_store(request)
+    logger = scope_logger(request)
+    cfg, manager = get_config(request), manager_from(request)
     credential = decrypt_cookie(cfg, request.cookies.get(cfg.session_cookie_name, ""))
-    hub: sse.Hub = request.app.state.log_hub
+    hubs: sse.Hubs = request.app.state.log_hubs
+    hub = hubs.for_key(logger.scope_name)
     client = hub.join()
     if client is None:
         return error(503, "too many live streams")
 
     async def allowed() -> bool:
-        return await run(still_owner, store, credential)
+        return await run(still_reads_logs, manager, credential)
 
     return sse.EventStream(hub, client, allowed, opening=(sse.retry(sse.RETRY_MS), sse.CHANGED))
 
@@ -371,6 +405,7 @@ def record_ui_events(request: Request, body: RecordUIEvents) -> RecordUIEventsRe
     actor = actor_from(request)
     allowed = _budget.take(actor.user.id, len(events))
     logger = get_logs(request)
+    scope = scope_from(request) or ""
     tab = logs.truncate(body.tab, 32)
     who, ip, ua = log_actor(actor), _ip(request), logs.truncate(request.headers.get("user-agent", ""), 300)
     accepted = 0
@@ -399,6 +434,7 @@ def record_ui_events(request: Request, body: RecordUIEvents) -> RecordUIEventsRe
                 ua=ua,
                 ui={name: value for name, value in ui.items() if value not in ("", [], {})},
                 client=client,
+                scope=scope,
             )
         )
         accepted += 1
@@ -446,6 +482,7 @@ def audit_as(
             ua=logs.truncate(request.headers.get("user-agent", ""), 300),
             msg=message,
             detail=detail,
+            scope=scope_from(request) or "",
         )
     )
 

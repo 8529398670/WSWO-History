@@ -477,7 +477,8 @@ progress { accent-color: var(--app-second); }
 /* What sits in <main> outside a screen -- the signed-out, join and confirm
    cards, the banners -- keeps the width it always had, centred. */
 .app-main > :not(#signed-in) { width: 100%; max-width: 60rem; margin-inline: auto; }
-.app-sidebar .nav-link { display: flex; align-items: center; gap: 0.6rem; }
+/* max-width: a long name under Account ends in an ellipsis instead of widening the sidebar. */
+.app-sidebar .nav-link { display: flex; align-items: center; gap: 0.6rem; max-width: 100%; }
 .app-sidebar .nav-link .bi { font-size: 1.1rem; }
 .nav-link-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .nav-link-sub { font-size: 0.8rem; opacity: 0.75; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

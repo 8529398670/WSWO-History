@@ -28,7 +28,7 @@ from app.apidocs.route import NoInput, PATH, QUERY, Reply, Request, declared_of,
 TITLE = "WSWO-History API"
 VERSION = "1.0.0"
 ABOUT = (
-    "Every route this server answers, apart from the pages at /login/*, /join/* and /docs/*. Generated from the code by "
+    "Every route this server answers, apart from the pages at /login/*, /join/*, /i/{scope} and /docs/*. Generated from the code by "
     "scripts/api_docs.sh: an app's own routes get their docs the same way, and a test fails until they do."
 )
 
@@ -42,6 +42,9 @@ KEY_ONLY = "key"  # an API key
 # Roles for Op.role. Empty is any signed-in user.
 ADMIN = "admin"
 OWNER = "owner"
+# An instance admin or the owner, from a browser session: the powers that stay
+# inside one instance (spec INST-29). Guarded by security.RequireInstanceAdmin.
+INSTANCE_ADMIN = "instance_admin"
 
 
 @dataclass
@@ -84,10 +87,11 @@ class Op:
     errors: tuple[int, ...] = ()
 
     def __post_init__(self) -> None:
-        # The owner signs in from a browser: role=OWNER is SESSION_ONLY too.
-        if self.role == OWNER:
+        # The owner signs in from a browser: role=OWNER is SESSION_ONLY too,
+        # and so is INSTANCE_ADMIN.
+        if self.role in (OWNER, INSTANCE_ADMIN):
             if self.access not in (SIGNED, SESSION_ONLY):
-                raise TypeError("role=OWNER is a browser session: give it no access")
+                raise TypeError(f"role={self.role.upper()} is a browser session: give it no access")
             self.access = SESSION_ONLY
 
 
@@ -257,15 +261,17 @@ def tag_order(used: set[str]) -> list[str]:
     return [name for name in TAG_ORDER if name in used] + sorted(name for name in used if name not in TAG_ORDER)
 
 
-ERROR_STATUSES = (400, 401, 403, 404, 409, 429, 503)
+ERROR_STATUSES = (400, 401, 403, 404, 409, 410, 413, 429, 503)
 ERROR_MEANINGS = {
     400: "The request was refused as it stands.",
     401: "Not signed in.",
     403: "Not allowed, or a bad csrf_token.",
     404: "No such thing, or this feature is switched off.",
     409: "The record has moved on: an undo too late, or a stale edit.",
+    410: "Gone for good: an instance that was deleted.",
+    413: "Over a size or storage limit.",
     429: "Too many requests.",
-    503: "In maintenance mode. Retry-After says when to try again.",
+    503: "In maintenance mode, or the instance is being restored. Retry-After says when to try again.",
 }
 
 

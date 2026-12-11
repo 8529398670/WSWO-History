@@ -39,6 +39,20 @@ def connect_portal(store: Store, actor_id: int | None, name: str, ttl_seconds: i
     and give it one more admin key that may make keys, lasting ttl_seconds.
     Only the owner may (OwnerRequiredError); actor None is a shell. Returns
     (credential, key, account); the credential is shown once, by the caller."""
+    return _connect_portal(store, actor_id, name, ttl_seconds, from_control=False)
+
+
+def connect_portal_from_control(store: Store, name: str, ttl_seconds: int) -> tuple[str, api_keys.APIKey, User]:
+    """connect_portal for a control key creating an instance (spec INST-33):
+    the operator acts, and the service account is marked made_by_control and
+    starts with signs_in_owner on. A control key is the owner's own
+    delegation, so the portal may sign the owner, as the seat, into the
+    instance it made (owner_sign_in), and may reissue login links for that
+    instance's admins (instance_admin_sign_in, INST-26)."""
+    return _connect_portal(store, None, name, ttl_seconds, from_control=True)
+
+
+def _connect_portal(store: Store, actor_id: int | None, name: str, ttl_seconds: int, from_control: bool) -> tuple[str, api_keys.APIKey, User]:
     if not valid_display_name(name):
         raise BadPortalNameError()
     with store.transaction() as tx:
@@ -51,7 +65,9 @@ def connect_portal(store: Store, actor_id: int | None, name: str, ttl_seconds: i
         if user is None:
             user = create_user_tx(tx, name, ROLE_ADMIN)
             user.kind = KIND_SERVICE
-            tx.put(BUCKET_USERS, user.id, user.to_record())
+        if from_control:
+            user.made_by_control = user.signs_in_owner = True
+        tx.put(BUCKET_USERS, user.id, user.to_record())
     credential, key = api_keys.issue_api_key(store, user.id, name, ROLE_ADMIN, ttl_seconds)
     with store.transaction() as tx:
         record = tx.get(BUCKET_API_KEYS, key.id)

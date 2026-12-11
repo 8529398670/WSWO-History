@@ -11,7 +11,7 @@ import re
 
 from app.core import encryption
 from app.core.db import BUCKET_USERS, Record, Store
-from app.models.users import User
+from app.models.users import KIND_OWNER, OwnerSeatError, User
 
 PIN_PATTERN = re.compile(r"^[0-9]{4,8}$")
 PIN_MAX_FAILURES = 5
@@ -34,6 +34,8 @@ def set_user_pin(store: Store, user_id: int, pin: str) -> bool:
         pin_hash = encryption.bcrypt_hash(pin)
 
     def mutate(record: Record) -> None:
+        if record.get("kind") == KIND_OWNER and pin_hash != "":
+            raise OwnerSeatError()
         record["pin_hash"] = pin_hash
 
     return store.update_value(BUCKET_USERS, user_id, mutate) is not None

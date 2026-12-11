@@ -38,7 +38,7 @@ from app.core import encryption
 from app.core.db import BUCKET_API_KEYS, BUCKET_USERS, Record, Store, Transaction
 from app.models import RestoreGoneError, deleted_long_ago, from_iso, mark_deleted, to_iso, unmark_deleted, utc_now
 from app.models import login_tokens
-from app.models.sessions import split_credential
+from app.models.sessions import DUMMY_SHA256, join_credential, split_credential
 from app.models.users import (
     KIND_SERVICE,
     ROLE_ADMIN,
@@ -476,7 +476,7 @@ def issue_api_key(store: Store, user_id: int, name: str, role: str, ttl_seconds:
             tx.delete(BUCKET_API_KEYS, existing.id)
 
         tx.put(BUCKET_API_KEYS, key_id, key.to_record())
-    return f"{key_id}.{secret}", key
+    return join_credential(store, key_id, secret), key
 
 
 def load_api_key(store: Store, credential: str) -> tuple[APIKey, User] | None:
@@ -491,13 +491,15 @@ def load_api_key(store: Store, credential: str) -> tuple[APIKey, User] | None:
     integration, and tearing every integration's credential down because
     someone was disabled for an afternoon is a footgun with no security gain
     -- the check below already refuses the request either way."""
-    parts = split_credential(credential)
+    parts = split_credential(store, credential)
     if parts is None:
         return None
     key_id, secret = parts
 
     record = store.get(BUCKET_API_KEYS, key_id)
     if record is None:
+        # The same hash work as a wrong secret (spec INST-15).
+        encryption.constant_time_equal(DUMMY_SHA256, encryption.sha256_hex(secret))
         return None
     key = APIKey.from_record(record)
 
@@ -752,7 +754,10 @@ def set_api_key_mint_keys(store: Store, key_id: str, user_id: int, on: bool) -> 
         account = tx.get(BUCKET_USERS, key.user_id) or {}
         if key.user_id != user_id and account.get("kind") != KIND_SERVICE:
             return None
-        if owner_id_tx(tx) != user_id:
+        # Inside an instance, an instance admin may do it to their own keys
+        # too (spec INST-29); a service account's stay the owner's.
+        own_instance_admin = key.user_id == user_id and bool(account) and User.from_record(account).is_instance_admin and not User.from_record(account).disabled
+        if owner_id_tx(tx) != user_id and not own_instance_admin:
             raise APIKeyNotOwnerError()
         if on:
             if not key.live:
@@ -890,4 +895,4 @@ def rotate_api_key(store: Store, key_id: str) -> tuple[str, APIKey]:
             raise APIKeyRotateDeadError()
         key.secret_hash = encryption.sha256_hex(secret)
         tx.put(BUCKET_API_KEYS, key_id, key.to_record())
-    return f"{key_id}.{secret}", key
+    return join_credential(store, key_id, secret), key

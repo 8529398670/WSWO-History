@@ -49,9 +49,17 @@ nav:
   settings: "Settings"
   streaming: "Streaming services"
   transfer: "Import / export"
+  # The owner's control session: every instance.
+  owner_heading: "Owner"
+  instances: "Instances"
 
 # Short confirmations shown as a toast at the bottom of the screen.
 ui:
+  # Sizes, as Dom.size writes them.
+  size_b: "{count} B"
+  size_kb: "{count} KB"
+  size_mb: "{count} MB"
+  size_gb: "{count} GB"
   saved: "Saved."
   copied: "Copied."
   copy: "Copy"
@@ -448,6 +456,7 @@ admin:
   role_user: "user"
   role_viewer: "viewer"
   role_admin: "admin"
+  role_instance_admin: "instance admin"
   create_button: "Create login link"
   link_notice: "{summary}. Send it now: it is shown once and cannot be recovered, and any earlier link for this person has stopped working."
   copy_button: "Copy"
@@ -478,6 +487,7 @@ admin:
   # {name} is replaced with the account's display name.
   reset_two_factor_confirm: "Turn off two-factor sign-in for {name}? Do this only if you are sure it is them asking."
   make_admin_confirm: "Make {name} an admin? They can then manage accounts. This signs them out everywhere and stops their login link, so send them a new link. They can no longer sign in through an invite link."
+  make_instance_admin_confirm: "Make {name} an instance admin? They can then manage every account here, admins included. This signs them out everywhere, so send them a new link."
   make_user_confirm: "Take admin rights from {name}? It applies at once. Their admin API keys drop to user level, and invite links they made stop working until they are an admin again."
   role_changed_toast: "{name} is now: {role}"
   # The Role column's picker, and the question before a change.
@@ -632,7 +642,7 @@ files:
   usage: "{used} of {quota} used"
   # Under the everyone's files switch. _disk is when the system says what's left.
   usage_all: "{used} stored across every account."
-  usage_all_disk: "{used} stored across every account, {free} free on disk."
+  usage_all_quota: "{used} of {quota} stored across every account."
   # {names} is who failed, {reason} why the last of them did.
   failed_list: "Not uploaded: {names}. {reason}"
   uploaded: "Files uploaded: {count}"
@@ -648,10 +658,6 @@ files:
   empty: "No files yet."
   download_button: "Download"
   delete_button: "Delete"
-  size_b: "{count} B"
-  size_kb: "{count} KB"
-  size_mb: "{count} MB"
-  size_gb: "{count} GB"
 
 # Only offered to non-admin accounts: an admin can never be signed in to
 # through an invite link, so a PIN would protect nothing.
@@ -744,7 +750,7 @@ admin_keys:
 # kind_* label both the filter buttons and each row's badge.
 logs:
   heading: "Logs"
-  description: "Everything this app has recorded: every request, every sign-in and admin action, and what people did on the page. Only you, the owner, can see this. Typed values, passwords and links are never recorded."
+  description: "Everything this app has recorded: every request, every sign-in and admin action, and what people did on the page. Only the owner and the instance admins can see it. Typed values, passwords and links are never recorded."
   search_label: "Search"
   search_placeholder: "Search, e.g. status:5xx user:ana -kind:request"
   search_help: "Words match anywhere. Narrow with kind: user: status: path: ip: level: action: — commas mean or (kind:auth,admin), a leading minus excludes."
@@ -767,6 +773,8 @@ logs:
   encrypted: "Encrypted on disk."
   not_encrypted: "Not encrypted on disk."
   dropped: "{count} entries dropped under load since start."
+  # An instance admin's line under the log: its settings are the owner's.
+  used_line: "This log takes {used}."
   no_matches: "Nothing matches."
   # The calendar that picks which day shows. {date} is a day, {count} a number.
   calendar_label: "Pick a day"
@@ -808,6 +816,63 @@ logs:
   anonymous: "signed out"
   via_key: "(API key)"
   via_named_key: "· key {name}"
+
+# The owner's Instances screen (static/js/instances.js; spec 14-instances.md).
+# Only the owner's control session sees it. {name} is an instance's name.
+instances:
+  heading: "Instances"
+  description: "Each instance is a separate set of accounts and data. Nobody in one can see another, or learn that it exists."
+  create_heading: "New instance"
+  name_label: "Name"
+  admin_name_label: "Its first instance admin"
+  admin_name_placeholder: "Instance admin"
+  create_button: "Create instance"
+  created_notice: "{name} is ready. Send this login link to its instance admin now: it is shown once."
+  empty: "No instances yet."
+  table_name: "Instance"
+  table_status: "Status"
+  table_accounts: "Accounts"
+  table_storage: "Storage"
+  table_created: "Created"
+  table_actions: "Actions"
+  status_active: "Active"
+  status_archived: "Archived"
+  status_offline: "Being restored"
+  status_purged: "Deleted"
+  # {free} and {total} are sizes.
+  disk_line: "{free} free of {total} on this server's disk."
+  enter_button: "Open"
+  back_button: "Back to Instances"
+  admins_button: "Instance admins"
+  admins_heading: "Instance admins of {name}"
+  admins_label: "Accounts"
+  admins_help: "Ticked accounts manage everyone in this instance. Unticking one makes it an admin."
+  rename_button: "Rename"
+  rename_heading: "Rename instance"
+  limits_button: "Limits"
+  limits_heading: "Limits for {name}"
+  max_accounts_label: "Most accounts"
+  storage_mb_label: "Most file storage (MB)"
+  requests_label: "Most requests a minute"
+  default_help: "0 uses the server's default."
+  sign_in_button: "Sign-in"
+  sign_in_heading: "Sign-in for {name}"
+  passwords_off_label: "No password sign-in here"
+  invite_links_off_label: "No invite links here"
+  api_keys_off_label: "No API keys here"
+  export_button: "Download"
+  export_heading: "Download {name}"
+  include_key_label: "Include its key"
+  include_key_help: "With its key, the file opens without this server, so anyone holding it can read every account and file in it. Without, only this server can open it."
+  archive_button: "Archive"
+  archive_confirm: "Archive {name}? Everyone in it is signed out and no link or key works. You can bring it back until it is deleted for good."
+  restore_button: "Bring back"
+  legacy_heading: "Links from before instances"
+  legacy_text: "Login links, API keys and browsers from before instances still work, in the instance they were moved into. Turn them off once nobody uses them."
+  legacy_used: "{count} of them used in the last 30 days."
+  legacy_used_none: "None of them used in the last 30 days."
+  legacy_end_button: "Turn them off"
+  legacy_end_confirm: "Turn off every link, key and sign-in from before instances? Anyone still using one will need a new one."
 
 # The Jobs screen (owner only; static/js/jobs.js). A job you add can have a
 # name here, as job_<name> with dashes as underscores; one without shows its
@@ -1124,7 +1189,7 @@ playlists:
   public_label: "Make it public"
   create_button: "Create on {service}"
   needs: "Not set up yet. Still needed: {fields}."
-  needs_other: "Not set up yet. Still needed: {fields}. The owner adds these on the Streaming services screen."
+  needs_other: "Not set up yet. Still needed: {fields}. The owner or an instance admin adds these on the Streaming services screen."
   needs_link: "Open Streaming services"
   ready: "Ready to create."
   created: "Created on {service}: {added} tracks added, {skipped} skipped."
@@ -1137,10 +1202,10 @@ playlists:
   field_refresh_token: "refresh token"
   field_api_key: "API key"
 
-# The owner's Streaming services screen (static/js/streaming.js).
+# The Streaming services screen, for the owner and instance admins (static/js/streaming.js).
 streaming:
   heading: "Streaming services"
-  description: "The keys and tokens the app uses to match tracks to Apple Music, Spotify and YouTube, and to create playlists. Only you, the owner, can see this. A saved value is never shown again; you can only replace or clear it."
+  description: "The keys and tokens the app uses to match tracks to Apple Music, Spotify and YouTube, and to create playlists in this instance. Only the owner and its instance admins can see this. A saved value is never shown again; you can only replace or clear it."
   status_set: "Set"
   status_unset: "Not set"
   save_button: "Save"
@@ -1181,7 +1246,7 @@ link_style:
 
 transfer:
   heading: "Import / export"
-  description: "Move the play history between servers. Only you, the owner, can see this."
+  description: "Move this instance's play history between servers. Only the owner and its instance admins can see this."
   export_heading: "Export"
   export_description: "Download the whole archive as one history.db file: every play and every streaming-service match. Import it on another server to bring it all across."
   counts: "The archive holds {plays} plays of {tracks} tracks."

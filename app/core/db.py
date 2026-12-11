@@ -33,7 +33,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator, Sequence
 
-from app.core import encryption, server_lock
+from app.core import config, encryption, server_lock
 
 # Bucket names. Add new ones here and to BUCKETS so their tables are created
 # at startup -- a table that only gets created on first write is an
@@ -52,6 +52,9 @@ BUCKET_WEBHOOK_DELIVERIES = "webhook_deliveries"
 BUCKET_FILES = "files"
 # What the owner calls an address. See app/models/ip_names.py.
 BUCKET_IP_NAMES = "ip_names"
+# The instance registry. Only control.db writes it; it exists, empty, in every
+# database so all of them have one shape. See app/core/instances.py.
+BUCKET_INSTANCES = "instances"
 BUCKET_META = "meta"
 # The streaming services' keys and tokens (app/models/streaming.py).
 BUCKET_STREAMING = "streaming"
@@ -68,6 +71,7 @@ BUCKETS = (
     BUCKET_WEBHOOK_DELIVERIES,
     BUCKET_FILES,
     BUCKET_IP_NAMES,
+    BUCKET_INSTANCES,
     BUCKET_META,
     BUCKET_STREAMING,
 )
@@ -114,12 +118,59 @@ SEALING_VERSION = 2
 
 class Store:
     def __init__(self, path: Path, secret_key: str, encrypt_at_rest: bool) -> None:
-        self.path = path
+        self.path = Path(path)
         self._secret_key = secret_key
-        # Every value is sealed with secret.key's PURPOSE_DB subkey, bound to
-        # its bucket and key (see _bound), not with secret.key itself.
+        # Every value is sealed with the root key's PURPOSE_DB subkey, bound
+        # to its bucket and key (see _bound), not with the root key itself.
         self._record_key = encryption.subkey(secret_key, encryption.PURPOSE_DB)
         self._encrypt_at_rest = encrypt_at_rest
+        # What every credential stored here is issued for and checked
+        # against: "c" for control.db, the instance id for an instance, and ""
+        # for a database opened without one (tests, tools), whose credentials
+        # keep the two-part shape. Set once, right after opening, by
+        # app/core/instances.py. See app/models/sessions.py split_credential.
+        self.scope = ""
+        # Whether two-part credentials, from before instances, still resolve
+        # here. A database with no scope takes nothing else; of the scoped
+        # ones only the instance the old database became does, and only until
+        # the owner turns legacy credentials off (spec INST-16).
+        self.legacy = True
+
+    @property
+    def root(self) -> str:
+        """The key everything this database seals derives from: secret.key
+        for control.db, the instance's own root key for an instance database
+        (instances.root). Models that seal a field of their own (two-factor
+        secrets, file keys, webhook secrets) take it from here, never from
+        config, so a field sealed in one instance never opens in another."""
+        return self._secret_key
+
+    @property
+    def encrypt_at_rest(self) -> bool:
+        return self._encrypt_at_rest
+
+    @property
+    def dir(self) -> Path:
+        """The directory the database file is in. The scope's file storage
+        and uploads in flight live beside it."""
+        return self.path.parent
+
+    @property
+    def storage_dir(self) -> Path:
+        """This scope's application files, carried by backups."""
+        return self.dir / config.STORAGE_DIR_NAME
+
+    @property
+    def files_dir(self) -> Path:
+        """This scope's finished uploads, inside storage_dir."""
+        return self.storage_dir / config.FILES_DIR_NAME
+
+    @property
+    def uploads_dir(self) -> Path:
+        """This scope's uploads still arriving, beside storage_dir so backups
+        skip them."""
+        return self.dir / config.UPLOADS_DIR_NAME
+
 
     # -- connections -------------------------------------------------------
 
@@ -305,6 +356,12 @@ class Transaction:
         self._store = store
         self._connection = connection
 
+    @property
+    def store(self) -> Store:
+        """The database this transaction belongs to: its scope decides the
+        shape of a credential issued inside it."""
+        return self._store
+
     def set_schema_version(self, version: int) -> None:
         """In this transaction, so a migration and its version commit together."""
         self._connection.execute(f"PRAGMA user_version = {int(version)}")
@@ -381,6 +438,12 @@ class Migration:
 # or remove one that has shipped: a database's version is a position in this
 # list. references/architecture.md has a worked example.
 MIGRATIONS: list[Migration] = []
+
+# control.db's own list (spec INST-39). control.db has the same buckets as an
+# instance database plus the registry, so today it is the same list: a step
+# that reshapes users or credentials applies to the owner's records too. A
+# step for control.db alone (the registry, say) goes here once the two part.
+CONTROL_MIGRATIONS: list[Migration] = MIGRATIONS
 
 
 def latest_schema_version() -> int:
@@ -551,6 +614,7 @@ def open_store(
     try:
         # Created 0600 up front: SQLite would otherwise use the umask, and it
         # gives the -wal and -shm files the database file's own mode.
+        database_path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if not database_path.exists():
             os.close(os.open(database_path, os.O_WRONLY | os.O_CREAT, 0o600))
         store.initialise()

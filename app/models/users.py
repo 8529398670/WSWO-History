@@ -31,9 +31,16 @@ from dataclasses import field
 from datetime import datetime
 from typing import Any
 
+from app.core import encryption
 from app.core.db import BUCKET_META, BUCKET_USERS, Record, Store, Transaction
+from app.core.error_codes import CODE_OWNER_SEAT, Coded
 from app.models import from_iso, to_iso, utc_now
 
+# Runs one instance under the owner: everything an admin does, plus acting on
+# admins, which inside an instance otherwise only the owner seat may (spec
+# INST-26). Only the owner grants it, and no API key carries it: a key of such
+# an account is an admin key.
+ROLE_INSTANCE_ADMIN = "instance_admin"
 ROLE_ADMIN = "admin"
 ROLE_USER = "user"
 # Sees what a user sees and changes nothing: the global guard in
@@ -41,8 +48,15 @@ ROLE_USER = "user"
 # read. Ranked below user, so a key or a link can always narrow to it.
 ROLE_VIEWER = "viewer"
 
-# Lowest first. narrow_role and every "may not outrank" check compare these.
-ROLE_RANK = {ROLE_VIEWER: 0, ROLE_USER: 1, ROLE_ADMIN: 2}
+# Lowest first, viewer < user < admin < instance_admin. narrow_role and every
+# "may not outrank" check compare these. An unknown role ranks 0, below a
+# viewer, so a bad row never grants anything.
+ROLE_RANK = {ROLE_VIEWER: 1, ROLE_USER: 2, ROLE_ADMIN: 3, ROLE_INSTANCE_ADMIN: 4}
+
+# The roles an API key, an invite link or a new account may carry.
+# instance_admin is granted only through set_user_role, by the owner
+# (valid_account_role).
+ROLES = (ROLE_ADMIN, ROLE_USER, ROLE_VIEWER)
 
 META_OWNER_KEY = "owner_user_id"
 
@@ -51,6 +65,15 @@ META_OWNER_KEY = "owner_user_id"
 # before kinds existed have none, and read as a person.
 KIND_PERSON = "person"
 KIND_SERVICE = "service"
+# The owner seat: the owner's account inside one instance (spec INST-21). It
+# is that instance's meta owner, holds sessions and keys but never a password,
+# PIN, two-factor or a login link it asked for itself, and nothing in the
+# instance acts on it.
+KIND_OWNER = "owner"
+
+# control.db's scope: the owner's own database, above every instance (spec
+# INST-3). The same "c" as app.core.instances.CONTROL_SCOPE.
+CONTROL_SCOPE = "c"
 
 
 class ServiceAccountError(Exception):
@@ -59,6 +82,35 @@ class ServiceAccountError(Exception):
 
     def __init__(self) -> None:
         super().__init__("a service account has API keys only, and is never signed into")
+
+
+class OwnerSeatError(Coded):
+    """Refusal for a password, PIN, two-factor or a login link of its own for
+    the owner seat. The owner signs in on the control side and is handed into
+    an instance from there (spec INST-21)."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            409,
+            CODE_OWNER_SEAT,
+            "the owner's account in an instance has no password, PIN, two-factor or login link of its own; the owner signs in on the Instances screen",
+        )
+
+
+class NoInstanceAdminHereError(Exception):
+    """Refusal for instance_admin outside an instance."""
+
+    def __init__(self) -> None:
+        super().__init__("instance_admin exists only inside an instance")
+
+
+class NotASeatError(Exception):
+    """A database whose owner is an ordinary account, where an instance's
+    owner seat was expected: a database from before instances, which
+    move_owner_to_control converts."""
+
+    def __init__(self) -> None:
+        super().__init__("this database's owner is not an owner seat")
 
 
 class NotAdminError(Exception):
@@ -85,6 +137,11 @@ class User:
     # owner (portal contract owner_sign_in, see app/models/portal.py). Only
     # the owner turns it on or off. Older records have none: off.
     signs_in_owner: bool = False
+    # The service account a control key made inside a new instance (portal
+    # contract instance_admin_sign_in, spec INST-26, INST-33). It alone,
+    # besides the seat, may reissue an instance admin's login link. Set only
+    # by portal.connect_portal_from_control, never by a route.
+    made_by_control: bool = False
     # The optional PIN asked for when someone signs back in through an
     # invite link. It is not a password: nothing else checks it. See
     # app/models/pins.py.
@@ -133,7 +190,17 @@ class User:
 
     @property
     def is_admin(self) -> bool:
-        return self.role == ROLE_ADMIN
+        """An admin or an instance admin: anyone with admin powers."""
+        return is_admin_role(self.role)
+
+    @property
+    def is_instance_admin(self) -> bool:
+        return self.role == ROLE_INSTANCE_ADMIN
+
+    @property
+    def is_seat(self) -> bool:
+        """The owner seat of an instance (KIND_OWNER)."""
+        return self.kind == KIND_OWNER
 
     def to_record(self) -> Record:
         return {
@@ -145,6 +212,7 @@ class User:
             "expires_at": to_iso(self.expires_at),
             "kind": self.kind,
             "signs_in_owner": self.signs_in_owner,
+            "made_by_control": self.made_by_control,
             "pin_hash": self.pin_hash,
             "username": self.username,
             "password_hash": self.password_hash,
@@ -170,6 +238,7 @@ class User:
             expires_at=from_iso(record.get("expires_at")),
             kind=record.get("kind") or KIND_PERSON,
             signs_in_owner=record.get("signs_in_owner", False),
+            made_by_control=record.get("made_by_control", False),
             pin_hash=record.get("pin_hash", ""),
             username=record.get("username", ""),
             password_hash=record.get("password_hash", ""),
@@ -186,18 +255,32 @@ class User:
 
 
 def valid_role(role: str) -> bool:
-    return role in ROLE_RANK
+    """A role an API key, an invite link or a new account may carry: admin,
+    user or viewer. instance_admin is granted only through set_user_role, by
+    the owner (valid_account_role)."""
+    return role in ROLES
+
+
+def valid_account_role(role: str) -> bool:
+    """A role an existing account may be given: valid_role, or
+    instance_admin."""
+    return valid_role(role) or role == ROLE_INSTANCE_ADMIN
 
 
 def role_rank(role: str) -> int:
-    """Where a role sits, viewer lowest. Anything unknown ranks as viewer, so
-    a bad value can only ever narrow."""
+    """Where a role sits, viewer lowest. Anything unknown ranks 0, below a
+    viewer, so a bad value can only ever narrow."""
     return ROLE_RANK.get(role, 0)
+
+
+def is_admin_role(role: str) -> bool:
+    """admin, and every role above it."""
+    return role_rank(role) >= role_rank(ROLE_ADMIN)
 
 
 def lower_role(first: str, second: str) -> str:
     """The lower of two roles: the ceiling a key or a minted key gets. A role
-    that is not one of the three fails closed to viewer."""
+    that is not a known one fails closed to viewer."""
     result = first if role_rank(first) <= role_rank(second) else second
     return result if result in ROLE_RANK else ROLE_VIEWER
 
@@ -235,7 +318,7 @@ def create_user_tx(tx: Transaction, display_name: str, role: str, expires_at: da
         created_at=utc_now(),
         expires_at=expires_at,
     )
-    if role == ROLE_ADMIN and owner_id_tx(tx) is None:
+    if role == ROLE_ADMIN and owner_adoptable(tx.store) and owner_id_tx(tx) is None:
         # The owner never expires.
         user.expires_at = None
         _set_owner_tx(tx, user.id)
@@ -321,8 +404,18 @@ def may_act_on_tx(tx: Transaction, actor_id: int | None, target: User | dict | N
     inside the caller's transaction so ownership cannot move between the
     check and the change:
 
-    - nobody acts on the owner (OwnerProtectedError);
+    - nobody acts on the owner, or on an instance's owner seat
+      (OwnerProtectedError);
     - only the owner acts on another admin (OwnerRequiredError).
+
+    Inside an instance (spec INST-26) the owner is the seat, and an instance
+    admin sits between it and the admins:
+
+    - only the owner acts on an instance admin (OwnerRequiredError), so one
+      instance admin never acts on another;
+    - an instance admin, or the owner, acts on an admin (OwnerRequiredError
+      otherwise: inside an instance "the owner" in that error's code means
+      the seat or an instance admin).
 
     An actor_id of None is the operator, through the CLI, and acting on your
     own account is your own business; neither is refused here. A route that
@@ -340,9 +433,19 @@ def may_act_on_tx(tx: Transaction, actor_id: int | None, target: User | dict | N
     if actor_id == user.id:
         return
     owner_id = owner_id_tx(tx)
-    if user.id == owner_id:
+    if user.id == owner_id or user.is_seat:
         raise OwnerProtectedError()
-    if user.is_admin and actor_id != owner_id:
+    if actor_id == owner_id:
+        return
+    if user.is_instance_admin:
+        raise OwnerRequiredError()
+    if not user.is_admin:
+        return
+    actor = tx.get(BUCKET_USERS, actor_id)
+    if actor is None:
+        raise OwnerRequiredError()
+    acting = User.from_record(actor)
+    if not acting.is_instance_admin or acting.disabled:
         raise OwnerRequiredError()
 
 
@@ -379,6 +482,8 @@ def ensure_owner(store: Store) -> int | None:
         owner_id = owner_id_tx(tx)
         if owner_id is not None:
             return owner_id
+        if not owner_adoptable(tx.store):
+            return None
         for _key, record in tx.all(BUCKET_USERS):  # key order is id order
             user = User.from_record(record)
             if user.is_admin and not user.disabled:
@@ -409,3 +514,96 @@ def transfer_owner(store: Store, user_id: int) -> User | None:
             tx.put(BUCKET_USERS, user_id, user.to_record())
         _set_owner_tx(tx, user_id)
     return user
+
+
+def owner_adoptable(store: Store) -> bool:
+    """Whether a database may take an admin as its owner by itself (the first
+    admin created, ensure_owner). control.db and a database with no scope
+    may; an instance never does, because its owner is the seat it was created
+    with, and an admin adopted there would hold the owner's powers in that
+    instance."""
+    return store.scope in ("", CONTROL_SCOPE)
+
+
+def ensure_seat(store: Store) -> int:
+    """Give an instance database its owner seat, once: a KIND_OWNER admin
+    named "Owner", marked as the owner. Answers the seat's id, new or
+    existing. A database whose owner marker names someone who is not a seat
+    is refused (NotASeatError): that is a database from before instances,
+    which move_owner_to_control converts."""
+    with store.transaction() as tx:
+        seat_id = owner_id_tx(tx)
+        if seat_id is not None:
+            record = tx.get(BUCKET_USERS, seat_id)
+            if record is None or not User.from_record(record).is_seat:
+                raise NotASeatError()
+            return seat_id
+        seat = User(id=tx.next_sequence(BUCKET_USERS), display_name="Owner", role=ROLE_ADMIN, created_at=utc_now(), kind=KIND_OWNER)
+        tx.put(BUCKET_USERS, seat.id, seat.to_record())
+        _set_owner_tx(tx, seat.id)
+        return seat.id
+
+
+def move_owner_to_control(instance: Store, control: Store) -> int:
+    """The owner's part of moving a database from before instances into an
+    instance (spec INST-40). The owner of instance -- an ordinary account
+    until now -- gets an account in control, the new owner there, with the
+    same name, username, password and two-factor (opened under instance's
+    root key and sealed again under control's). The install salt goes along,
+    since password digests are salted with it. Then the account in instance
+    becomes its owner seat: kind owner, no password, PIN or two-factor. Its
+    id, sessions and keys stay, so the owner's data, browser and scripts keep
+    working there. Doing it twice does nothing the second time. Answers the
+    control owner's id."""
+    owner_id = get_owner_id(instance)
+    if owner_id is None:
+        raise ValueError("the database has no owner to move")
+    owner = get_user(instance, owner_id)
+    if owner is None:
+        raise ValueError("the database's owner marker names no account")
+    control_owner_id = get_owner_id(control)
+    if owner.is_seat and control_owner_id is not None:
+        return control_owner_id
+
+    from app.models.passwords import META_SALT_KEY
+
+    salt = instance.get(BUCKET_META, META_SALT_KEY)
+
+    def reseal(sealed: str) -> str:
+        if not sealed:
+            return ""
+        plain = encryption.xchacha_decrypt_string(encryption.subkey(instance.root, encryption.PURPOSE_TOTP), sealed)
+        return encryption.xchacha_encrypt_string(encryption.subkey(control.root, encryption.PURPOSE_TOTP), plain)
+
+    if control_owner_id is None:
+        with control.transaction() as tx:
+            moved = create_user_tx(tx, owner.display_name, ROLE_ADMIN)
+            moved.username = owner.username
+            moved.password_hash = owner.password_hash
+            moved.password_blocked = owner.password_blocked
+            moved.totp_secret = reseal(owner.totp_secret)
+            moved.totp_pending = reseal(owner.totp_pending)
+            moved.totp_last_step = owner.totp_last_step
+            moved.recovery_hashes = list(owner.recovery_hashes)
+            tx.put(BUCKET_USERS, moved.id, moved.to_record())
+            if salt is not None:
+                tx.put(BUCKET_META, META_SALT_KEY, salt)
+            # create_user_tx made it the owner: control.db's first admin.
+            control_owner_id = moved.id
+
+    def seat(record: Record) -> None:
+        record["kind"] = KIND_OWNER
+        record["display_name"] = "Owner"
+        record["expires_at"] = None
+        record["disabled_at"] = None
+        record["pin_hash"] = ""
+        record["username"] = ""
+        record["password_hash"] = ""
+        record["password_blocked"] = False
+        record["totp_secret"] = ""
+        record["totp_pending"] = ""
+        record["totp_last_step"] = 0
+        record["recovery_hashes"] = []
+
+    instance.update_value(BUCKET_USERS, owner_id, seat)
+    return control_owner_id

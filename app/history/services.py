@@ -12,9 +12,11 @@ Two jobs, deliberately separated because they have very different costs:
               animal: it needs that user's own OAuth grant on top of the app
               credentials, and for Apple it needs a paid developer membership.
 
-Credentials are no longer environment variables: the owner enters them on the
-Streaming services card, they are stored encrypted in the app's database
-(app/models/streaming.py), and main points set_credentials_source at them.
+Credentials are no longer environment variables: the owner or an instance
+admin enters them on the Streaming services card, they are stored encrypted in
+each instance's own database (app/models/streaming.py), and whoever calls in
+here names the instance first with using() (streaming.credentials does it for
+a store).
 
 Everything here degrades to None or NotConfigured when the credentials are
 missing, and nothing in the app depends on any of it succeeding. With no keys
@@ -29,6 +31,8 @@ the CSV, building a playlist is one API call over a list you already have.
 from __future__ import annotations
 
 import base64
+import contextlib
+import contextvars
 import json
 import re
 import threading
@@ -79,23 +83,38 @@ CREDENTIALS = {
     },
 }
 
-# Set by main to read the stored credentials: a function returning
-# {service: {field: value}}. Read on every call, so a key saved on the
-# Streaming services card works at the next lookup, with no restart.
-_source = lambda: {}
+# Whose credentials the calls in this thread or task use: the instance's
+# scope, and a function returning its {service: {field: value}}. Each instance
+# has its own keys, so there is no default: outside using(), every service is
+# simply not configured. The source is read on every call, so a key saved on
+# the Streaming services card works at the next lookup, with no restart.
+_current = contextvars.ContextVar('streaming_credentials', default=None)
 
 # history.storefront and history.youtube_daily_searches, kept current by main.
+# Container-wide: they come from config.yaml, not from any instance.
 settings = {'storefront': 'us', 'youtube_daily_searches': 80}
 
 
-def set_credentials_source(source):
-    global _source
-    _source = source
+@contextlib.contextmanager
+def using(scope, source):
+    """Run the block with one instance's credentials: scope keys its cached
+    tokens, and source() returns its stored fields."""
+    token = _current.set((scope, source))
+    try:
+        yield
+    finally:
+        _current.reset(token)
+
+
+def _scope():
+    current = _current.get()
+    return current[0] if current else None
 
 
 def creds(service):
     """Current credential values for a service, missing ones absent entirely."""
-    stored = (_source() or {}).get(service) or {}
+    current = _current.get()
+    stored = ((current[1]() if current else None) or {}).get(service) or {}
     return {field: value.strip() for field, value in stored.items()
             if field in CREDENTIALS.get(service, {}) and isinstance(value, str) and value.strip()}
 
@@ -152,12 +171,17 @@ def _form(url, fields, headers=None, timeout=HTTP_TIMEOUT):
 # ==========================================
 # Access tokens last an hour and are handed out per app, not per call. Refetching
 # one on every lookup would triple the request count on a resolver that is
-# already pacing itself to stay inside a rate limit.
+# already pacing itself to stay inside a rate limit. Keyed by the instance's
+# scope as well, so one instance never uses a token minted from another's keys.
 _tokens = {}
 _token_lock = threading.Lock()
 
 
 def _cached_token(key, mint, skew=60):
+    scope = _scope()
+    if scope is None:
+        raise NotConfigured("No instance's streaming keys are in use here.")
+    key = (scope, key)
     with _token_lock:
         entry = _tokens.get(key)
         if entry and entry[1] - skew > time.time():
@@ -172,10 +196,15 @@ def _cached_token(key, mint, skew=60):
     return token
 
 
-def forget_tokens():
-    """Drops cached access tokens; used after a 401 so the next call re-mints."""
+def forget_tokens(scope=None):
+    """Drops one instance's cached access tokens (scope, or else the one in
+    use); used after a 401, or a changed key, so the next call re-mints."""
+    scope = scope if scope is not None else _scope()
+    if scope is None:
+        return
     with _token_lock:
-        _tokens.clear()
+        for key in [key for key in _tokens if key[0] == scope]:
+            del _tokens[key]
 
 
 # ==========================================

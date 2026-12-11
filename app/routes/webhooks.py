@@ -147,7 +147,7 @@ def create_webhook(request: Request, body: CreateWebhook) -> NewWebhook:
     refused = webhooks.check_url(body.url, cfg.webhooks.allow_private_targets)
     if refused:
         raise Refused(400, refused)
-    secret, hook = models.create_webhook(get_store(request), cfg.secret_key, body.name, body.url, body.events, actor_from(request).user.id)
+    secret, hook = models.create_webhook(get_store(request), body.name, body.url, body.events, actor_from(request).user.id)
     # The name only: the url can hold a token of its own.
     audit(request, KIND_ADMIN, "webhook created", {"webhook_id": hook.id, "name": hook.name})
     return NewWebhook(**msgspec.structs.asdict(_row(hook)), secret=secret)
@@ -247,7 +247,7 @@ class SecretReply(Reply):
 )
 def rotate_webhook_secret(request: Request, body: WebhookIDPath) -> SecretReply:
     """Answers with the new signing secret, the only time it is shown."""
-    secret = models.rotate_webhook_secret(get_store(request), get_config(request).secret_key, body.webhook_id)
+    secret = models.rotate_webhook_secret(get_store(request), body.webhook_id)
     if secret is None:
         raise Refused(404, "no such webhook")
     audit(request, KIND_ADMIN, "webhook secret rotated", {"webhook_id": body.webhook_id})
@@ -294,7 +294,7 @@ def _live_webhook(request: Request, webhook_id: str) -> models.Webhook:
 def send_test(request: Request, body: WebhookIDPath) -> OkReply:
     """Queues a webhook.test event. For an endpoint that is switched off, the
     delivery says so rather than the event going out."""
-    request.app.state.webhooks.send_test(_live_webhook(request, body.webhook_id))
+    request.app.state.webhooks.send_test(get_store(request), _live_webhook(request, body.webhook_id))
     return OkReply(ok=True)
 
 
@@ -311,7 +311,7 @@ def resend_delivery(request: Request, body: DeliveryIDPath) -> OkReply:
     """Queues a delivery that was given up on."""
     hook = _live_webhook(request, body.webhook_id)
     try:
-        sent = request.app.state.webhooks.resend(hook.id, body.delivery_id)
+        sent = request.app.state.webhooks.resend(get_store(request), hook.id, body.delivery_id)
     except models.DeliveryNotFailed:
         raise Refused(409, "delivery_not_failed") from None
     if not sent:

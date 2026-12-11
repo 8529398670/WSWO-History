@@ -32,6 +32,7 @@ from app.models import passwords
 from app.models import two_factor
 from app.models import webhooks
 from app.routes.helpers import DateTime, Dir, Page, Paged, Refused, act_on_refusals, get_config, get_store, service_account_refusal, sorted_page
+from app.routes.instance_limits import account_room
 from app.routes.logs import audit
 from app.routes.logs import webhook_actor
 from app.routes.mcp_tools_accounts import with_login_url
@@ -44,6 +45,9 @@ MaxUses = Annotated[int, Meta(ge=0, le=1000, description="Sign-ins the link allo
 ExpiresInMinutes = Annotated[int, Meta(ge=0, le=525600, description="0 never expires. Default auth.login_token_ttl_seconds for a link that works once, auth.multi_use_login_token_ttl_seconds otherwise.", extra={"error": LINK_LIMITS})]
 DisplayName = Annotated[str, Meta(min_length=1, max_length=80, extra={"error": "display name must be 1-80 characters"})]
 Role = Annotated[Literal["admin", "user", "viewer"], Meta(extra={"error": "role must be admin, user or viewer"})]
+# What an existing account may be set to: instance_admin too, which only the
+# owner grants, and only inside an instance (spec INST-27).
+AccountRole = Annotated[Literal["instance_admin", "admin", "user", "viewer"], Meta(extra={"error": "role must be instance_admin, admin, user or viewer"})]
 
 
 class UserIDPath(RequestType):
@@ -84,13 +88,13 @@ class UserRow(Reply):
     id: int
     display_name: str
     username: Annotated[str, Meta(description="Empty until a password is set.", extra_json_schema={"x-feature": "passwords"})]
-    role: Literal["admin", "user", "viewer"]
+    role: Literal["instance_admin", "admin", "user", "viewer"]
     created_at: DateTime
     disabled: Annotated[bool, Meta(description="Switched off, or its expiry has passed.")]
     expires_at: Annotated[DateTime | None, Meta(description="When the account stops working, or null for never.")]
     expired: Annotated[bool, Meta(description="Whether expires_at has passed.")]
     owner: bool
-    kind: Annotated[Literal["person", "service"], Meta(description="person, or service for an account with API keys only (ProjectPortal's own).")]
+    kind: Annotated[Literal["person", "service", "owner"], Meta(description="person; service for an account with API keys only (ProjectPortal's own); owner for the owner's own account in an instance.")]
     has_password: Annotated[bool, Meta(extra_json_schema={"x-feature": "passwords"})]
     password_blocked: Annotated[bool, Meta(extra_json_schema={"x-feature": "passwords"})]
     two_factor: Annotated[bool, Meta(extra_json_schema={"x-feature": "two_factor"})]
@@ -228,7 +232,7 @@ class CreateUserReply(LoginLinkReply):
 
 @route(
     "POST /api/admin/users", summary="Create an account",
-    tag="Admin", role=ADMIN, status=201,
+    tag="Admin", role=ADMIN, status=201, errors=(409,),
     description="Make a new account and its first login link, to hand to the person. role is admin, user or "
     "viewer (reads only). account_expires_at, when given, is when the "
     "account stops working. Answers with user_id and the link.",
@@ -251,11 +255,12 @@ def create_user(request: Request, body: CreateUser) -> CreateUserReply:
         raise Refused(400, "display name must be 1-80 characters")
     account_expires_at = parse_expiry(body.account_expires_at, "account_expires_at")
     options = link_options(request, body)
+    account_room(request)
     store = get_store(request)
     user = users.create_user(store, body.display_name, body.role, account_expires_at)
     credential, info = login_tokens.issue_login_link(store, user.id, options)
     audit(request, KIND_ADMIN, "user created", {"user_id": user.id, "name": user.display_name, "role": user.role})
-    request.app.state.webhooks.emit(webhooks.EVENT_USER_CREATED, {"user_id": user.id, "display_name": user.display_name, "role": user.role}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_USER_CREATED, {"user_id": user.id, "display_name": user.display_name, "role": user.role}, actor=webhook_actor(request))
     return CreateUserReply(user_id=user.id, **link_reply(credential, info))
 
 
@@ -282,7 +287,7 @@ def key_login_link_options(request: Request, options: login_tokens.LinkOptions) 
 
 @route(
     "POST /api/admin/users/{user_id}/reissue-login", summary="A new login link for an account",
-    tag="Admin", role=ADMIN, errors=(404,),
+    tag="Admin", role=ADMIN, errors=(404, 409),
     description="For someone who lost their device or their link: a fresh login link for their account.",
     mcp_note="Answers with login_url (open it to sign in; it works once unless max_uses says otherwise), "
     "expires_at and max_uses. Any older link the account could still use stops working; its signed-in "
@@ -386,7 +391,7 @@ def set_user_disabled(request: Request, body: SetUserDisabled) -> OkReply:
     if not found:
         raise Refused(404, "no such user")
     audit(request, KIND_ADMIN, "user disabled set", {"user_id": body.user_id, "disabled": body.disabled})
-    request.app.state.webhooks.emit(webhooks.EVENT_USER_DISABLED, {"user_id": body.user_id, "disabled": body.disabled}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_USER_DISABLED, {"user_id": body.user_id, "disabled": body.disabled}, actor=webhook_actor(request))
     return OkReply(ok=True)
 
 
@@ -445,7 +450,7 @@ class RenameUserReply(Reply):
 @route(
     "POST /api/admin/users/{user_id}/rename", summary="Rename someone",
     tag="Admin", role=ADMIN, errors=(404, 409),
-    description="Change another account's display name (1-80 characters). Only the owner renames an admin. "
+    description="Change another account's display name (1-80 characters). Only the owner, or an instance admin, renames an admin. "
     "expect, when given, is the name you think it has now; if it changed meanwhile the rename is refused "
     "with the current name.",
     mcp="admin_rename_user",
@@ -456,11 +461,10 @@ def rename_user(request: Request, body: RenameUser) -> RenameUserReply:
     if not users.valid_display_name(body.display_name):
         raise Refused(400, "display name must be 1-80 characters")
     try:
-        found = credentials.rename_user_as(get_store(request), body.user_id, actor_from(request).user.id, body.display_name, body.expect)
+        with act_on_refusals("rename"):
+            found = credentials.rename_user_as(get_store(request), body.user_id, actor_from(request).user.id, body.display_name, body.expect)
     except users.RenameConflictError as stale:
         raise Refused(409, str(stale), display_name=stale.current) from None
-    except credentials.OwnerRequiredError:
-        raise Refused(403, "only the owner can rename an admin", code=CODE_OWNER_REQUIRED) from None
     if not found:
         raise Refused(404, "no such user")
     name = body.display_name.strip()
@@ -469,7 +473,7 @@ def rename_user(request: Request, body: RenameUser) -> RenameUserReply:
 
 
 class SetUserRole(UserIDPath):
-    role: Role
+    role: AccountRole
 
 
 class SetUserRoleReply(Reply):
@@ -484,7 +488,8 @@ class SetUserRoleReply(Reply):
     description="Make an account an admin, an ordinary user, or a viewer, who may read but change nothing. Only the "
     "owner takes an admin's rights away; "
     "the owner is always an admin, and nobody changes their own role. Becoming an admin ends the account's "
-    "sessions and live login link.",
+    "sessions and live login link. Inside an instance, only the owner makes or unmakes an instance_admin, and "
+    "an instance_admin may take an admin's rights away.",
     mcp="admin_set_user_role",
 )
 def set_user_role(request: Request, body: SetUserRole) -> SetUserRoleReply:
@@ -498,6 +503,8 @@ def set_user_role(request: Request, body: SetUserRole) -> SetUserRoleReply:
         raise Refused(403, "the owner is always an admin", code=CODE_OWNER_PROTECTED) from None
     except credentials.OwnerRequiredError:
         raise Refused(403, "only the owner can take away an admin's rights", code=CODE_OWNER_REQUIRED) from None
+    except credentials.NoInstanceAdminHereError:
+        raise Refused(400, "role must be admin, user or viewer") from None
     except credentials.ServiceAccountError:
         raise service_account_refusal() from None
     if changed is None:
@@ -582,7 +589,7 @@ def delete_user(request: Request, body: UserIDPath) -> DeleteUserReply:
     if removed is None:
         raise Refused(404, "no such user")
     audit(request, KIND_ADMIN, "user deleted", {"user_id": body.user_id})
-    request.app.state.webhooks.emit(webhooks.EVENT_USER_DELETED, {"user_id": body.user_id}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_USER_DELETED, {"user_id": body.user_id}, actor=webhook_actor(request))
     return DeleteUserReply(ok=True, removed=msgspec.convert(removed.to_dict(), Revoked))
 
 

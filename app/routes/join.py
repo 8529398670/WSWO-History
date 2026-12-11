@@ -16,7 +16,9 @@ from starlette.requests import Request
 
 from app.apidocs import PUBLIC, Reply, one_of, route
 from app.apidocs import Request as RequestType
+from app.core import instances
 from app.core.logs import KIND_AUTH, LEVEL_INFO, LEVEL_WARN
+from app.core.security import account_key, bind, manager_from, note_legacy
 from app.models import invite_links, pins, users
 from app.models import passwords
 from app.models import webhooks
@@ -25,6 +27,7 @@ from app.models.invite_links import InviteLink, InviteLinkFullError, InviteLinkI
 from app.models.sign_in import SignIn
 from app.routes.auth import TwoFactorChallenge, sign_in_response, sign_in_rules
 from app.routes.helpers import Refused, get_config, get_store, run
+from app.routes.instance_limits import account_room, invite_links_off
 from app.routes.logs import audit_as, user_actor
 from app.routes.auth import SameOriginJoin
 
@@ -51,11 +54,25 @@ JOINED = one_of("Joined", JoinedReply, TwoFactorChallenge, doc="Either the sign-
 
 
 def _join_link(request: Request, body: Join) -> InviteLink:
-    """Check where the request came from, and load the link."""
+    """The link a request names, or the refusal every bad, expired,
+    switched-off or orphaned one gets.
+
+    The link names its instance (spec INST-14), and the request is bound there
+    before anything is read; one naming no live instance is refused like any
+    other bad link. An instance whose owner switched invite links off answers
+    like a bad link too, so the link says nothing about it."""
     try:
-        return invite_links.load_invite_link(get_store(request), body.credential)
+        store = bind(request, body.credential)
+    except instances.InstanceError:
+        raise Refused(404, "invite_link_invalid") from None
+    if invite_links_off(request):
+        raise Refused(404, "invite_link_invalid")
+    try:
+        link = invite_links.load_invite_link(store, body.credential)
     except InviteLinkInvalidError:
         raise Refused(404, "invite_link_invalid") from None
+    note_legacy(manager_from(request), "link", body.credential)
+    return link
 
 
 class JoinInfoReply(Reply):
@@ -120,7 +137,7 @@ async def join_claim(request: Request, body: Join) -> JOINED:
         raise Refused(404, "no_such_account") from None
 
     if pins.has_pin(user):
-        attempt = PINS.reserve(user.id)
+        attempt = PINS.reserve(account_key(request, user.id))
         if attempt is None:
             raise Refused(429, "pin_locked")
         with attempt:
@@ -155,6 +172,7 @@ async def join_create(request: Request, body: Join) -> JOINED:
     if not users.valid_display_name(body.display_name):
         raise Refused(400, "display name must be 1-80 characters")
 
+    await run(account_room, request)
     store, cfg = get_store(request), get_config(request)
     try:
         session_credential, user = await run(invite_links.join_invite_link, store, body.credential, body.display_name, cfg.session_ttl_seconds)
@@ -163,6 +181,6 @@ async def join_create(request: Request, body: Join) -> JOINED:
     except InviteLinkFullError:
         raise Refused(409, "invite_link_full") from None
     audit_as(request, await run(user_actor, store, user.id, "session"), KIND_AUTH, LEVEL_INFO, "joined through an invite link", {"link_id": link.id})
-    await run(request.app.state.webhooks.emit, webhooks.EVENT_USER_CREATED, {"user_id": user.id, "display_name": user.display_name, "role": user.role, "invite_link_id": link.id})
+    await run(request.app.state.webhooks.emit, store, webhooks.EVENT_USER_CREATED, {"user_id": user.id, "display_name": user.display_name, "role": user.role, "invite_link_id": link.id})
     signed = SignIn(user_id=user.id, session_credential=session_credential)
     return await sign_in_response(request, signed, JoinedReply(ok=True, display_name=user.display_name), 201)  # type: ignore[return-value]

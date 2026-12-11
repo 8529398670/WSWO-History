@@ -185,6 +185,8 @@ def live_config(boot: Config, boot_file: config.File, file: config.File) -> Conf
             interval_hours=file.backups.interval_hours,
             keep=file.backups.keep,
         ),
+        # max_open is [restart]: the pool is sized once.
+        instances=replace(config.instances_config(file.instances), max_open=boot.instances.max_open),
         file=file,
     )
 

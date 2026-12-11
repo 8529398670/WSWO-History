@@ -13,6 +13,9 @@ unless logs.static_assets is on, the page's scripts, styles and images.
 The settings are read on every request, not once at startup:
 logs.static_assets, logs.echo and the proxy settings can change while the
 server runs (see config_live.Holder).
+
+Each entry goes to the log of the request's own scope (spec INST-29): the
+instance it was made in, or the control log.
 """
 from __future__ import annotations
 
@@ -20,13 +23,14 @@ import time
 from urllib.parse import urlsplit
 
 from starlette.datastructures import Headers
+from starlette.requests import Request
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core import logs
 from app.core.config import Config
 from app.core.config_live import Holder
 from app.core.middleware import client_ip, normalise_path, static_asset, trusted_for
-from app.core.security import log_actor
+from app.core.security import log_actor, scope_from
 
 
 class RequestLog:
@@ -95,6 +99,9 @@ class RequestLog:
                 **({"referer": referer} if (referer := _redact_referer(headers.get("referer", ""))) else {}),
             },
             msg=logs.truncate(message, 500),
+            # Picks the log the entry goes to: the request's instance, or the
+            # control log (Logger.log). Nothing for a request with no scope.
+            scope=scope_from(Request(scope)) or "",
         )
         if status >= 500:
             record["kind"] = logs.KIND_ERROR

@@ -12,14 +12,17 @@ from starlette.requests import Request
 from app.apidocs import ADMIN, KEY_ONLY, OWNER, Reply, route
 from app.apidocs import Request as RequestType
 from app.core.error_codes import CODE_FORBIDDEN, CODE_OWNER_REQUIRED
+from app.core.error_codes import CODE_TWO_FACTOR_NEEDED
 from app.core.logs import KIND_ADMIN, KIND_AUTH
-from app.core.security import actor_from
+from app.core.security import actor_from, in_control
 from app.models import api_keys, portal
+from app.models import two_factor
 from app.models import webhooks
 from app.models.users import OwnerRequiredError
 from app.routes.admin import LoginLinkReply, OkReply, link_reply
 from app.routes.api_keys import APIKey, NewAPIKey, api_key_row
-from app.routes.helpers import Refused, act_on_refusals, get_store
+from app.routes.helpers import Refused, act_on_refusals, get_config, get_store
+from app.routes.instance_limits import account_room
 from app.routes.logs import audit
 from app.routes.logs import webhook_actor
 
@@ -57,7 +60,7 @@ class PortalConnect(RequestType):
 
 @route(
     "POST /api/owner/portal/connect", summary="Connect ProjectPortal",
-    tag="Owner", role=OWNER, feature="api_keys", status=201,
+    tag="Owner", role=OWNER, feature="api_keys", status=201, errors=(403, 409),
     description="Makes the service account named name (ProjectPortal when left out) if there is none, and one admin "
     "key for it, lasting days (1-365), that may make keys for other accounts and never makes sign-in links for other admins. owner_sign_in "
     "true also lets it sign you, the owner, in. Answers with the key and its credential, shown only now: paste it into ProjectPortal as this app's admin key.",
@@ -66,6 +69,11 @@ def connect_portal(request: Request, body: PortalConnect) -> NewAPIKey:
     """Make the service account if there is none by that name, and one more
     admin key for it that may make keys and never sign-in links."""
     actor = actor_from(request).user
+    # A key in control lists and creates instances (spec INST-33), so making
+    # one waits for the owner's two-factor, as a second instance does (INST-23).
+    if in_control(request) and get_config(request).instances.owner_two_factor_required and not two_factor.is_on(actor):
+        raise Refused(403, "turn two-factor sign-in on for your account before connecting ProjectPortal to the whole server", code=CODE_TWO_FACTOR_NEEDED)
+    account_room(request)
     try:
         credential, key, user = portal.connect_portal(get_store(request), actor.id, body.name, body.days * 24 * 60 * 60)
     except portal.BadPortalNameError as refusal:
@@ -81,7 +89,7 @@ def connect_portal(request: Request, body: PortalConnect) -> NewAPIKey:
             raise Refused(403, "only the owner connects ProjectPortal", code=CODE_OWNER_REQUIRED) from None
         audit(request, KIND_ADMIN, "portal owner sign-in set", {"user_id": user.id, "on": body.owner_sign_in})
     audit(request, KIND_ADMIN, "portal connected", {"user_id": user.id, "key_id": key.id, "expires_at": key.expires_at.isoformat() if key.expires_at else None})
-    request.app.state.webhooks.emit(webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role, "created_by": actor.id}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_API_KEY_CREATED, {"key_id": key.id, "user_id": key.user_id, "name": key.name, "role": key.role, "created_by": actor.id}, actor=webhook_actor(request))
     return NewAPIKey(**msgspec.structs.asdict(api_key_row(key, user.display_name)), credential=credential)
 
 

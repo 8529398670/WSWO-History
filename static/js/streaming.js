@@ -1,7 +1,8 @@
-// The Streaming services screen (owner only): the keys and tokens the app uses
+// The Streaming services screen (the owner, or an instance admin, inside an
+// instance: each instance has its own keys): the keys and tokens the app uses
 // to match tracks to Apple Music, Spotify and YouTube, and to create playlists.
-// app.js calls Streaming.init( me ); only the owner gets past the first line,
-// and the server answers anyone else's call with a 404 regardless.
+// app.js calls Streaming.init( me ); only they get past the first line, and
+// the server answers anyone else's call with a 404 regardless.
 //
 // A value goes in and never comes back. The server says only which fields are
 // set, so a field is never prefilled: the box is empty, the badge says Set or
@@ -14,7 +15,9 @@ const Streaming = {
   cards: new Map(),
 
   async init( me ) {
-    if ( !me.is_owner ) return;
+    // The archive and its keys are each instance's own: control has none.
+    const runsInstance = me.is_owner || me.account_role === "instance_admin";
+    if ( !runsInstance || me.scope === "c" ) return;
     Dom.show( Dom.get( "streaming-panel" ) , true );
     window.addEventListener( "nav" , () => {
       if ( Nav.current() === "streaming" ) this.refresh();

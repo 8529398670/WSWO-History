@@ -12,26 +12,38 @@ have one shape and one warning.
 """
 from __future__ import annotations
 
+from app.core import instances
 from app.core.config import Config
-from app.core.db import Store
 from app.models import login_tokens, users
 
 RULE = "-" * 72
 
 
-def ensure_first_admin(store: Store, cfg: Config, display_name: str = "Admin") -> None:
-    """A no-op once any enabled admin exists, so restarting the container does
-    not keep minting new admin accounts.
+def ensure_first_admin(manager: instances.Manager, cfg: Config, display_name: str = "Owner") -> None:
+    """A no-op once the owner exists, so restarting the container does not
+    keep minting new accounts.
 
-    It also adopts an owner for a database written before the owner marker
-    existed (see users.ensure_owner). A fresh database needs no adoption: the
-    admin created below becomes the owner as it is created."""
-    users.ensure_owner(store)
-    if users.any_admin_exists(store):
+    The owner lives in control.db (spec INST-20). On a fresh server it is
+    made here, with a login link (scope c) printed for it, and so is the
+    first instance, "Default", so the app is usable at once: the owner enters
+    it from the Instances screen. A server moved from before instances
+    already has both (instances_migrate.move_legacy).
+
+    It also adopts an owner for a control.db written before the owner marker
+    existed (see users.ensure_owner)."""
+    control = manager.control
+    users.ensure_owner(control)
+    if not manager.list():
+        manager.create(DEFAULT_INSTANCE_NAME)
+    if users.any_admin_exists(control):
         return
-    user = users.create_user(store, display_name, users.ROLE_ADMIN)
-    credential, info = login_tokens.issue_login_link(store, user.id, login_tokens.once(cfg.login_token_ttl_seconds))
-    print_login_link(cfg, f"first-run admin {display_name!r}", credential, info)
+    user = users.create_user(control, display_name, users.ROLE_ADMIN)
+    credential, info = login_tokens.issue_login_link(control, user.id, login_tokens.once(cfg.login_token_ttl_seconds))
+    print_login_link(cfg, f"first-run owner {display_name!r}", credential, info)
+
+
+# The first instance's name on a fresh server.
+DEFAULT_INSTANCE_NAME = "Default"
 
 
 def print_login_link(cfg: Config, label: str, credential: str, info: dict) -> None:

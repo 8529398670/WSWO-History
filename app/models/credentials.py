@@ -22,13 +22,17 @@ from app.models.sessions import destroy_sessions_for_user
 from app.models.sign_in import delete_challenges_for_user
 from app.models.two_factor import clear_record
 from app.models.users import (  # noqa: F401 -- the errors are re-exported for the routes
+    CONTROL_SCOPE,
     KIND_SERVICE,
     ROLE_ADMIN,
+    ROLE_INSTANCE_ADMIN,
+    NoInstanceAdminHereError,
     OwnerProtectedError,
     OwnerRequiredError,
     RenameConflictError,
     ServiceAccountError,
     User,
+    is_admin_role,
     may_act_on_tx,
     owner_id_tx,
 )
@@ -114,17 +118,18 @@ def set_user_disabled(store: Store, user_id: int, disabled: bool, actor_id: int 
 
 
 def rename_user_as(store: Store, user_id: int, actor_id: int, display_name: str, expect: str | None = None) -> bool:
-    """users.rename_user for one account acting on another: any admin may
-    rename an ordinary user, and only the owner may rename an admin
-    (OwnerRequiredError), because a name is how people tell who they are
-    dealing with. Your own name goes through rename_user, from the Account
-    screen. False if there is no such account."""
+    """users.rename_user for one account acting on another, under the same
+    rule as every other change to someone else's account (may_act_on_tx): any
+    admin may rename an ordinary user, and only the owner -- or inside an
+    instance, an instance admin -- an admin (OwnerRequiredError), because a
+    name is how people tell who they are dealing with. Nobody renames the
+    owner (OwnerProtectedError). Your own name goes through rename_user, from
+    the Account screen. False if there is no such account."""
     with store.transaction() as tx:
         record = tx.get(BUCKET_USERS, user_id)
         if record is None:
             return False
-        if User.from_record(record).is_admin and actor_id != owner_id_tx(tx):
-            raise OwnerRequiredError()
+        may_act_on_tx(tx, actor_id, record)
         if expect is not None and record["display_name"] != expect.strip():
             raise RenameConflictError(record["display_name"])
         record["display_name"] = display_name.strip()
@@ -132,7 +137,7 @@ def rename_user_as(store: Store, user_id: int, actor_id: int, display_name: str,
     return True
 
 
-def set_user_role(store: Store, user_id: int, actor_id: int, role: str) -> bool | None:
+def set_user_role(store: Store, user_id: int, actor_id: int | None, role: str) -> bool | None:
     """Make an account an admin or an ordinary user, and say whether that
     changed anything; None if there is no such account. The rules follow
     deleting: nobody changes their own role (SelfRoleError), the owner is
@@ -162,12 +167,19 @@ def set_user_role(store: Store, user_id: int, actor_id: int, role: str) -> bool 
         if record["role"] == role:
             return False
         may_act_on_tx(tx, actor_id, record)
+        # Granting instance_admin is the owner's alone, and only inside an
+        # instance (spec INST-27).
+        if role == ROLE_INSTANCE_ADMIN:
+            if tx.store.scope == CONTROL_SCOPE:
+                raise NoInstanceAdminHereError()
+            if actor_id is not None and actor_id != owner_id_tx(tx):
+                raise OwnerRequiredError()
         # A service account is an admin, always (app/models/portal.py).
         if record.get("kind") == KIND_SERVICE:
             raise ServiceAccountError()
         record["role"] = role
         tx.put(BUCKET_USERS, user_id, record)
-        if role == ROLE_ADMIN:
+        if is_admin_role(role):
             destroy_sessions_for_user(tx, user_id)
             delete_pending_login_tokens(tx, user_id)
             delete_challenges_for_user(tx, user_id)

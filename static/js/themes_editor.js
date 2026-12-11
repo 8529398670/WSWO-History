@@ -72,7 +72,7 @@ const ThemeEditor = {
     } );
     Theme.onChange.push( () => mine.render() );
     mine.render();
-    if ( me.role !== "admin" ) return;
+    if ( !App.isAdmin( me ) || me.scope === "c" ) return;
     Dom.show( Dom.get( "theme-tabs" ) , true );
     const defaults = this.create( Dom.get( "theme-editor-defaults" ) , {
       kind: "defaults",

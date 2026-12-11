@@ -268,6 +268,18 @@ logs:
   ui_clicks: true                  # log every click; screen changes, submits and errors always are
   echo: true                       # print a one-line summary of each request to stdout
 
+# Instances: one server hosting several closed worlds of the same app, each
+# with its own accounts, data and files, none aware of the others. The owner
+# manages them on the Instances screen. These are the defaults every instance
+# gets; the owner can set each one's own limits there. 0 means no limit.
+instances:
+  owner_two_factor_required: true  # [live] the owner needs 2FA before a second instance or a control key
+  purge_after_days: 30             # [live] an archived instance can be restored this long, then it is deleted
+  max_open: 64                     # [restart] instance databases held open at once
+  default_max_accounts: 0          # [live]
+  default_storage_bytes: 0         # [live]
+  default_requests_per_minute: 0   # [live]
+
 # Scheduled backups, written to <app_dir>/backups by the hourly backup job. They are
 # the same files `manage backup` makes: the database, config.yaml and storage/,
 # but never secret.key and never the activity log. The disk that holds the

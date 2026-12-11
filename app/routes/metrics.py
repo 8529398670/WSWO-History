@@ -20,4 +20,4 @@ from app.routes.helpers import run
 async def get_metrics(request: Request) -> Response:
     state = request.app.state
     records = await run(state.jobs.records)
-    return Response(state.metrics.render(state.logs.dropped, records), media_type=CONTENT_TYPE)
+    return Response(state.metrics.render(state.logs.dropped_all, records), media_type=CONTENT_TYPE)

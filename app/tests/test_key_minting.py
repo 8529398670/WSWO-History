@@ -12,7 +12,7 @@ class KeyMinting(RoutesTestCase):
 
     def setUp(self) -> None:
         super().setUp()
-        self.minter_id = self.admin_key.split(".")[0]
+        self.minter_id = self.admin_key.split(".")[1]
 
     def allow(self, key_id: str, on: bool = True, cookie: str = "") -> tuple[int, dict]:
         cookie = cookie or self.owner_cookie
@@ -38,7 +38,7 @@ class KeyMinting(RoutesTestCase):
     def test_only_the_owner_on_an_admin_key_from_a_session(self) -> None:
         other_admin_key, other = api_keys.issue_api_key(self.store, self.admin.id, "theirs", users.ROLE_ADMIN, 3600)
         self.assertEqual(self.allow(other.id, cookie=self.admin_cookie)[0], 403)
-        self.assertEqual(self.allow(self.user_key.split(".")[0])[0], 400)
+        self.assertEqual(self.allow(self.user_key.split(".")[1])[0], 400)
         # Never from a key, not even the owner's own.
         status, _ = self.call("POST", f"/api/keys/{self.minter_id}/mint-keys", key=self.admin_key, body={"may_mint_keys": True})
         self.assertEqual(status, 403)
@@ -50,7 +50,7 @@ class KeyMinting(RoutesTestCase):
         self.assertEqual(self.mint(self.admin_key, self.owner.id)[0], 403)
         self.assertEqual(self.mint(self.admin_key, self.user.id, days=0)[0], 400)
         self.assertEqual(self.mint(self.admin_key, self.user.id, days=366)[0], 400)
-        owner_key = self.user_key.split(".")[0]
+        owner_key = self.user_key.split(".")[1]
         self.assertEqual(self.call("POST", f"/api/admin/keys/{owner_key}/revoke", key=self.admin_key, body={}), (403, {"error": "the owner's keys cannot be minted or revoked this way", "code": "owner_protected"}))
 
     def test_a_minted_key_never_mints_or_signs_in(self) -> None:

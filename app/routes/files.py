@@ -11,12 +11,11 @@ everywhere else, and comes in the X-CSRF-Token header instead.
 """
 from __future__ import annotations
 
-import shutil
 from typing import Annotated, ClassVar, Literal
 from urllib.parse import quote
 
 import msgspec
-from msgspec import UNSET, Meta, UnsetType
+from msgspec import Meta
 from starlette.requests import ClientDisconnect, Request
 from starlette.responses import Response, StreamingResponse
 
@@ -31,6 +30,7 @@ from app.models import users
 from app.models import webhooks
 from app.routes.admin import OkReply
 from app.routes.helpers import DateTime, Dir, Page, Paged, Refused, get_config, get_store, match_rows, not_found, restore_refusal, run, sorted_page
+from app.routes.instance_limits import instance_rules, storage_room
 from app.routes.logs import audit
 from app.routes.logs import webhook_actor
 from app.routes.mcp_tools import files_download_url, files_on, files_start_upload
@@ -149,35 +149,25 @@ def my_storage(request: Request) -> MyStorage:
     return MyStorage(used_bytes=used, quota_bytes=get_config(request).files.quota_bytes_per_user)
 
 
-# What the system says about the disk, which it may not.
-DiskBytes = Annotated[int, Meta(description="Left out where the system will not say.")]
-
-
 class AllStorage(Reply, kw_only=True):
     used_bytes: int
-    disk_free_bytes: DiskBytes | UnsetType = UNSET
-    disk_total_bytes: DiskBytes | UnsetType = UNSET
+    quota_bytes: Annotated[int, Meta(description="The instance's storage limit, or 0 for none.")]
 
 
 @route(
     "GET /api/admin/storage", summary="Storage for everyone",
     tag="Files", role=ADMIN, feature="files",
-    description="How many bytes everyone's files use together, and the disk's free and total bytes where "
-    "the system says.",
+    description="How many bytes everyone's files use together, and this instance's storage limit "
+    "(0 for none).",
     mcp="admin_storage", read_only=True, enabled=files_on,
 )
 def all_storage(request: Request) -> AllStorage:
-    """Every account's files together, and what room the disk has left, which
-    no quota looks at. The disk figures are left out where the system will not
-    say. Over HTTP and as the MCP admin_storage tool."""
-    body = AllStorage(used_bytes=models.storage_used(get_store(request)))
-    try:
-        disk = shutil.disk_usage(get_config(request).files.dir)
-    except OSError:
-        return body
-    body.disk_free_bytes = disk.free
-    body.disk_total_bytes = disk.total
-    return body
+    """Every account's files together, against the instance's storage limit.
+    The disk is shared by every instance, so its figures are the owner's
+    alone, in GET /api/owner/storage (spec INST-30). Over HTTP and as the MCP
+    admin_storage tool."""
+    limits, _ = instance_rules(request)
+    return AllStorage(used_bytes=models.storage_used(get_store(request)), quota_bytes=limits.storage_bytes)
 
 
 class ListMyFiles(Page):
@@ -248,7 +238,7 @@ class CreateFile(RequestType):
 
 @route(
     "POST /api/files", summary="Start an upload",
-    tag="Files", feature="files", status=201, errors=(409,),
+    tag="Files", feature="files", status=201, errors=(409, 413),
     description="Then send each piece in order and finish. A file over files.max_file_bytes, or one that "
     "would pass files.quota_bytes_per_user, is a 409.",
     reply_description="Created",
@@ -262,6 +252,7 @@ class CreateFile(RequestType):
 )
 def create_file(request: Request, body: CreateFile) -> FileUpload:
     """Start an upload, over HTTP and as the MCP files_start_upload tool."""
+    storage_room(request, body.size)
     try:
         file = models.create_file(get_store(request), get_config(request), actor_from(request).user.id, body.name, body.type, body.size)
     except models.BadFileError as refusal:
@@ -364,7 +355,7 @@ def finish_file(request: Request, body: FileIDPath) -> File:
     finally:
         _locks.release(body.file_id)
     audit(request, KIND_ADMIN, "file uploaded", {"file_id": finished.id, "size": finished.size})
-    request.app.state.webhooks.emit(webhooks.EVENT_FILE_UPLOADED, {"file_id": finished.id, "user_id": finished.user_id, "name": finished.name, "size": finished.size}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_FILE_UPLOADED, {"file_id": finished.id, "user_id": finished.user_id, "name": finished.name, "size": finished.size}, actor=webhook_actor(request))
     return _row(finished)
 
 
@@ -379,7 +370,7 @@ async def _send(request: Request, file: models.File) -> Response:
     if file.state != models.READY:
         raise Refused(404, NO_SUCH_FILE)
     try:
-        reader = await run(models.FileReader, get_config(request), file)
+        reader = await run(models.FileReader, get_store(request), file)
     except models.FileMissingError:
         print(f"[files] file {file.id} has a record but not the right data on disk", flush=True)
         raise Refused(404, NO_SUCH_FILE) from None
@@ -488,7 +479,7 @@ def _delete(request: Request, file_id: str, own_only: bool) -> OkReply:
     if not models.delete_file(get_store(request), file.id, actor_from(request).user.id):
         raise Refused(404, NO_SUCH_FILE)
     audit(request, KIND_ADMIN, "file deleted", {"file_id": file.id, "user_id": file.user_id})
-    request.app.state.webhooks.emit(webhooks.EVENT_FILE_DELETED, {"file_id": file.id, "user_id": file.user_id, "name": file.name}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_FILE_DELETED, {"file_id": file.id, "user_id": file.user_id, "name": file.name}, actor=webhook_actor(request))
     return OkReply(ok=True)
 
 

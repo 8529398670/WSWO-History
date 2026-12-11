@@ -15,8 +15,9 @@ from starlette.requests import Request
 
 from app.apidocs import PUBLIC, SESSION_ONLY, Reply, route
 from app.apidocs import Request as RequestType
+from app.core import instances
 from app.core.logs import KIND_AUTH, LEVEL_INFO, LEVEL_WARN
-from app.core.security import actor_from
+from app.core.security import account_key, actor_from, bind
 from app.models import sign_in, two_factor
 from app.models.attempts import AttemptGuard
 from app.routes.admin import OkReply
@@ -45,19 +46,26 @@ async def finish_sign_in(request: Request, body: FinishSignIn) -> SignedIn:
     """The second half of a sign-in. No CSRF token, for the same reason as
     /api/login: there is no session yet to hold one, and the JSON body rule
     guards it the same way."""
-    store, cfg = get_store(request), get_config(request)
-    user_id = await run(sign_in.challenge_user_id, store, body.challenge)
+    cfg = get_config(request)
+    # The challenge names its instance, like the link or password before it.
+    user_id = None
+    try:
+        store = await run(bind, request, body.challenge)
+    except instances.InstanceError:
+        pass
+    else:
+        user_id = await run(sign_in.challenge_user_id, store, body.challenge)
     if user_id is None:
         raise Refused(400, "challenge_invalid")
     # Reserved before the code is checked, so guesses sent in parallel cannot
     # all get past the lockout (see app/models/attempts.py).
-    attempt = CODES.reserve(user_id)
+    attempt = CODES.reserve(account_key(request, user_id))
     if attempt is None:
         raise Refused(429, "two_factor_locked")
 
     with attempt:
         try:
-            signed, method = await run(sign_in.finish_challenge, store, body.challenge, body.code, cfg.session_ttl_seconds, cfg.secret_key)
+            signed, method = await run(sign_in.finish_challenge, store, body.challenge, body.code, cfg.session_ttl_seconds)
         except sign_in.ChallengeInvalidError:
             raise Refused(400, "challenge_invalid") from None
         except two_factor.WrongCodeError:
@@ -87,7 +95,7 @@ def start_setup(request: Request) -> StartSetupReply:
     and it is shown only here."""
     refuse_key_born(request)
     try:
-        secret = two_factor.start_setup(get_store(request), actor_from(request).user.id, get_config(request).secret_key)
+        secret = two_factor.start_setup(get_store(request), actor_from(request).user.id)
     except two_factor.AlreadyOnError:
         raise Refused(409, "two_factor_on") from None
     if secret is None:
@@ -112,14 +120,14 @@ def confirm_setup(request: Request, body: Code) -> ConfirmSetupReply:
     codes, which are never shown again."""
     refuse_key_born(request)
     user_id = actor_from(request).user.id
-    attempt = CODES.reserve(user_id)
+    attempt = CODES.reserve(account_key(request, user_id))
     if attempt is None:
         raise Refused(429, "two_factor_locked")
     with attempt:
         try:
             session = actor_from(request).session
             keep = session.id if session is not None else ""
-            codes = two_factor.confirm_setup(get_store(request), user_id, body.code, get_config(request).secret_key, keep)
+            codes = two_factor.confirm_setup(get_store(request), user_id, body.code, keep)
         except two_factor.AlreadyOnError:
             raise Refused(409, "two_factor_on") from None
         except two_factor.WrongCodeError:
@@ -139,12 +147,12 @@ def confirm_setup(request: Request, body: Code) -> ConfirmSetupReply:
 def disable(request: Request, body: Code) -> OkReply:
     refuse_key_born(request)
     user_id = actor_from(request).user.id
-    attempt = CODES.reserve(user_id)
+    attempt = CODES.reserve(account_key(request, user_id))
     if attempt is None:
         raise Refused(429, "two_factor_locked")
     with attempt:
         try:
-            found = two_factor.disable(get_store(request), user_id, body.code, get_config(request).secret_key)
+            found = two_factor.disable(get_store(request), user_id, body.code)
         except two_factor.NotOnError:
             raise Refused(409, "two_factor_off") from None
         except two_factor.WrongCodeError:

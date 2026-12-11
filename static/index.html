@@ -87,6 +87,14 @@
             <a class="nav-link" href="/admin/streaming" data-nav="streaming"><i class="bi bi-boombox" aria-hidden="true"></i><span data-i18n="nav.streaming"></span></a>
             <a class="nav-link" href="/admin/import-export" data-nav="transfer"><i class="bi bi-arrow-down-up" aria-hidden="true"></i><span data-i18n="nav.transfer"></span></a>
           </div>
+          <div class="sidebar-group" hidden>
+            <h3 class="sidebar-heading" data-i18n="nav.owner_heading"></h3>
+            <a class="nav-link" href="/owner/instances" data-nav="instances"><i class="bi bi-building" aria-hidden="true"></i><span data-i18n="nav.instances"></span></a>
+          </div>
+          <!-- The owner, inside an instance: the way back to Instances (js/instances.js). -->
+          <button type="button" id="back-to-control" class="btn btn-outline-secondary btn-sm mt-3" hidden>
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> <span data-i18n="instances.back_button"></span>
+          </button>
           <p id="sidebar-version" class="sidebar-version" hidden></p>
         </nav>
       </div>
@@ -506,8 +514,9 @@
 
           <!-- A login link for your own account, to sign in on another device.
                Any signed-in user may mint one; see Api.createMyLoginLink.
-               A viewer may not, so the whole card is a write. -->
-          <section class="card" data-write>
+               A viewer may not, so the whole card is a write. The owner seat
+               has none of its own, so app.js hides it there. -->
+          <section id="my-link-panel" class="card" data-write>
             <div class="card-body">
               <h3 class="card-title" data-i18n="account.device_heading"></h3>
               <p class="text-body-secondary" data-i18n="account.device_description"></p>
@@ -1458,6 +1467,70 @@
           </section>
         </section>
 
+        <!-- The owner's control session only: every instance, and the way into
+             each. See js/instances.js and spec 14-instances.md. -->
+        <section class="view view-wide" data-view="instances" data-path="/owner/instances" id="instances-panel" hidden>
+          <h2 class="view-title" data-i18n="instances.heading"></h2>
+          <p class="view-description" data-i18n="instances.description"></p>
+
+          <section class="card">
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="instances.create_heading"></h3>
+              <form id="create-instance-form" class="row g-3 align-items-end" autocomplete="off">
+                <div class="col-md">
+                  <label for="new-instance-name" class="form-label" data-i18n="instances.name_label"></label>
+                  <input id="new-instance-name" class="form-control" name="name" maxlength="80" required />
+                </div>
+                <div class="col-md">
+                  <label for="new-instance-admin" class="form-label" data-i18n="instances.admin_name_label"></label>
+                  <input id="new-instance-admin" class="form-control" name="admin_name" maxlength="80"
+                         data-i18n-attr="placeholder:instances.admin_name_placeholder" />
+                </div>
+                <div class="col-md-auto">
+                  <button type="submit" class="btn btn-primary" data-i18n="instances.create_button"></button>
+                </div>
+              </form>
+              <div id="instance-link-box" class="alert alert-info mt-3 mb-0" hidden>
+                <p id="instance-link-notice" class="mb-2"></p>
+                <div class="input-group">
+                  <code id="instance-link-value" class="form-control text-break"></code>
+                  <button type="button" id="instance-link-copy" class="btn btn-outline-secondary" data-i18n="ui.copy"></button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="card">
+            <div class="card-body">
+              <p id="instances-disk" class="small text-body-secondary" hidden></p>
+              <div class="table-responsive">
+                <table id="instances-table" class="table table-hover align-middle mb-0" data-empty="instances.empty">
+                  <thead>
+                    <tr>
+                      <th scope="col" data-i18n="instances.table_name"></th>
+                      <th scope="col" data-i18n="instances.table_status"></th>
+                      <th scope="col" data-i18n="instances.table_accounts"></th>
+                      <th scope="col" data-i18n="instances.table_storage"></th>
+                      <th scope="col" data-i18n="instances.table_created"></th>
+                      <th scope="col" data-i18n="instances.table_actions"></th>
+                    </tr>
+                  </thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </div>
+          </section>
+
+          <section id="legacy-box" class="card" hidden>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="instances.legacy_heading"></h3>
+              <p data-i18n="instances.legacy_text"></p>
+              <p id="legacy-used" class="text-body-secondary"></p>
+              <button type="button" id="legacy-end-button" class="btn btn-outline-danger" data-i18n="instances.legacy_end_button"></button>
+            </div>
+          </section>
+        </section>
+
         <!-- Background jobs, owner only; see jobs.js. -->
         <section class="view" data-view="jobs" data-path="/admin/jobs" id="jobs-panel" hidden>
           <h2 class="view-title" data-i18n="jobs.heading"></h2>
@@ -1679,6 +1752,7 @@
   <script src="/js/playlists.js"></script>
   <script src="/js/streaming.js"></script>
   <script src="/js/transfer.js"></script>
+  <script src="/js/instances.js"></script>
   <script src="/js/fresh.js"></script>
   <script src="/js/live.js"></script>
   <script src="/js/app.js"></script>

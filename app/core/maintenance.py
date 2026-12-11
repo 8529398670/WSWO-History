@@ -29,6 +29,7 @@ from app.core.config_live import Holder
 from app.core.db import Store
 from app.core.error_codes import CODE_MAINTENANCE, error_body
 from app.core.middleware import static_asset
+from app.core.security import bound_store
 from app.models import users
 
 MAINTENANCE_NONE = "none"
@@ -81,17 +82,18 @@ def allows(mode: str, method: str, path: str) -> bool:
     return method in ("GET", "HEAD")
 
 
-def owner_session(store: Store, actor: Any) -> bool:
-    """Fails closed: no session, no exemption."""
-    if actor is None or actor.session is None:
+def owner_session(store: Store | None, actor: Any) -> bool:
+    """Fails closed: no session, no exemption. store is the database the
+    request is bound to: the owner is the control owner there, or the seat
+    inside an instance (spec INST-21)."""
+    if actor is None or actor.session is None or store is None:
         return False
     return actor.user.id == users.get_owner_id(store)
 
 
 class Maintenance:
-    def __init__(self, app: ASGIApp, store: Store, settings: Holder) -> None:
+    def __init__(self, app: ASGIApp, settings: Holder) -> None:
         self.app = app
-        self.store = store
         self.settings = settings
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
@@ -103,7 +105,7 @@ class Maintenance:
         if allows(mode, request.method, request.url.path):
             await self.app(scope, receive, send)
             return
-        if await run_in_threadpool(owner_session, self.store, getattr(request.state, "actor", None)):
+        if await run_in_threadpool(owner_session, bound_store(request), getattr(request.state, "actor", None)):
             await self.app(scope, receive, send)
             return
         headers = {"retry-after": str(RETRY_SECONDS)}

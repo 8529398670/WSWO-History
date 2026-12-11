@@ -1,7 +1,8 @@
-// The Import / export screen (owner only): the whole archive as a history.db
-// to download, and a history.db or "Every play" CSV merged into the archive.
-// app.js calls Transfer.init( me ); only the owner gets past the first line,
-// and the server answers anyone else's call with a 404 regardless.
+// The Import / export screen (the owner, or an instance admin, inside an
+// instance: each instance has its own archive): the whole archive as a
+// history.db to download, and a history.db or "Every play" CSV merged into
+// the archive. app.js calls Transfer.init( me ); only they get past the first
+// line, and the server answers anyone else's call with a 404 regardless.
 //
 // An import is an ordinary upload (Api.createFile and its pieces, sent the way
 // the Files screen sends them), then one call that merges it and deletes the
@@ -10,7 +11,9 @@ const Transfer = {
   busy: false,
 
   init( me ) {
-    if ( !me.is_owner ) return;
+    // The archive and its keys are each instance's own: control has none.
+    const runsInstance = me.is_owner || me.account_role === "instance_admin";
+    if ( !runsInstance || me.scope === "c" ) return;
     Dom.show( Dom.get( "transfer-panel" ) , true );
     const input = Dom.get( "transfer-input" );
     const button = Dom.get( "transfer-import" );

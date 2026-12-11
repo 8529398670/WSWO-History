@@ -3,12 +3,16 @@ thing for the Go template.
 
 The key does four jobs, and each needs something different:
 
-    database records    re-encrypted here (with server.encrypt_at_rest on)
+    database records    re-encrypted here (with server.encrypt_at_rest on): control.db
+                        and each instance's app.db, which seals under its own root
+                        key (instances.root) and so moves from the old key's root
+                        to the new one's
     two-factor secrets  encrypted a second time inside the user record, so
                         re-encrypted here too, always: see
                         sealed.rekey_record
     activity log        every line is encrypted, gzipped days included, so
-                        each file is rewritten
+                        each file is rewritten, the control log and each
+                        instance's own
     session cookies     sealed with the key and held by browsers, so they stop
                         working: everyone signs in again
 
@@ -29,12 +33,13 @@ go on writing with it.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from app.core import config, config_secret, db, encryption, server_lock
+from app.core import config, config_secret, db, encryption, instances, server_lock
 from app.core import logs
 from app.core.layout import in_container
 from app.models import sealed
@@ -118,21 +123,50 @@ def stage(cfg: config.Config, new_key: str) -> int:
     shutil.rmtree(directory, ignore_errors=True)
     directory.mkdir(mode=0o700, parents=True)
 
-    database = Path(cfg.database_path)
-    if database.is_file():
-        staged = directory / database.name
+    # Every database, staged at its own path under the rotation folder
+    # (config_secret.finish_rotation_data puts each back): app.db from before
+    # instances, control.db, and each instance's app.db, which is sealed under
+    # its own root and so moves from the old key's root to the new one's.
+    app_dir = Path(cfg.app_dir)
+    homes: list[str] = []
+    folder = app_dir / instances.DIR_NAME
+    if folder.is_dir():
+        homes = sorted(entry.name for entry in os.scandir(folder) if entry.is_dir() and instances.valid_iid(entry.name))
+    databases = [
+        (Path(cfg.database_path), cfg.secret_key, new_key),
+        (instances.control_path(app_dir), cfg.secret_key, new_key),
+    ]
+    for iid in homes:
+        databases.append((instances.database_path(app_dir, iid), instances.root(cfg.secret_key, iid), instances.root(new_key, iid)))
+    for live, old_root, new_root in databases:
+        if not live.is_file():
+            continue
+        try:
+            relative = live.relative_to(app_dir)
+        except ValueError:
+            relative = Path(live.name)
+        staged = directory / config_secret.ROTATION_DATABASES / relative
+        staged.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         try:
             # VACUUM INTO, not a file copy: it takes in whatever a crash left
-            # in app.db-wal.
-            db.Store(database, cfg.secret_key, cfg.encrypt_at_rest).snapshot(staged)
-            db.rekey(staged, cfg.secret_key, new_key, cfg.encrypt_at_rest, sealed.rekey_record(cfg.secret_key, new_key))
-            db.check_file(staged, new_key, cfg.encrypt_at_rest)
+            # in the -wal file.
+            db.Store(live, old_root, cfg.encrypt_at_rest).snapshot(staged)
+            db.rekey(staged, old_root, new_root, cfg.encrypt_at_rest, sealed.rekey_record(old_root, new_root))
+            db.check_file(staged, new_root, cfg.encrypt_at_rest)
         except (db.DecodeError, encryption.CipherTextError, sqlite3.Error) as error:
-            raise RotateError(f"nothing was changed: {error}") from None
+            raise RotateError(f"nothing was changed: {relative}: {error}") from None
 
+    # The control log, and each instance's own (sealed under its root), staged
+    # beside its database so finish_rotation_data puts it back there.
     if not cfg.encrypt_at_rest:
         return 0
-    return logs.rekey_files(Path(cfg.logs.dir), directory / config.LOGS_DIR_NAME, cfg.secret_key, new_key)
+    files = logs.rekey_files(Path(cfg.logs.dir), directory / config.LOGS_DIR_NAME, cfg.secret_key, new_key)
+    for iid in homes:
+        live_logs = instances.instance_dir(app_dir, iid) / config.LOGS_DIR_NAME
+        if live_logs.is_dir():
+            staged_logs = directory / config_secret.ROTATION_DATABASES / instances.DIR_NAME / iid / config.LOGS_DIR_NAME
+            files += logs.rekey_files(live_logs, staged_logs, instances.root(cfg.secret_key, iid), instances.root(new_key, iid))
+    return files
 
 
 def _ensure_stopped(cfg: config.Config) -> None:

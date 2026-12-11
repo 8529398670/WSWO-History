@@ -12,20 +12,24 @@ from typing import Annotated
 from msgspec import UNSET, Meta, UnsetType
 from starlette.requests import Request
 
-from app.apidocs import OWNER, PUBLIC, SESSION_ONLY, Reply, route
+from app.apidocs import INSTANCE_ADMIN, PUBLIC, SESSION_ONLY, Reply, route
 from app.apidocs import Request as RequestType
+from app.core import instances
 from app.core.encryption import BadKeyError, CipherTextError
+from app.core.error_codes import CODE_OWNER_PROTECTED, CODE_OWNER_REQUIRED
 from app.core.logs import KIND_ADMIN, KIND_AUTH, LEVEL_INFO, LEVEL_WARN, anonymous
 from app.core.middleware import client_ip, trusted_for
-from app.core.security import actor_from, decrypt_cookie
+from app.core.security import account_key, actor_from, bind_scope, decrypt_cookie, fake_salt, hint_scope
 from app.models import passwords
 from app.models import two_factor
 from app.models.attempts import AttemptGuard
-from app.models.sessions import split_credential
+from app.models.sessions import split_any_scope
+from app.models.users import OwnerProtectedError, OwnerRequiredError
 from app.routes.admin import UserIDPath
 from app.routes.auth import SIGN_IN, SignedIn, sign_in_response, sign_in_rules
 from app.routes.helpers import refuse_key_born
 from app.routes.helpers import Refused, get_config, get_store, run
+from app.routes.instance_limits import override_refusal, passwords_off
 from app.routes.logs import audit, audit_as, user_actor
 from app.routes.two_factor import CODES
 from app.routes.auth import SameOriginLogin
@@ -50,11 +54,27 @@ class LoginOptions(Reply, kw_only=True):
 def login_options(request: Request) -> LoginOptions:
     """What the signed-out page needs to know. Public, and the same for
     everyone: the salt is not a secret, and there is deliberately nothing here
-    that depends on a username."""
+    that depends on a username.
+
+    The salt is the sign-in page's scope's (security.hint_scope). A scope that
+    does not resolve gets a stand-in, the same each time, so the page cannot
+    tell a real instance from a made-up one (spec INST-19)."""
     cfg = get_config(request)
     reply = LoginOptions(passwords=cfg.passwords_enabled, two_factor=cfg.two_factor_enabled)
-    if cfg.passwords_enabled:
-        reply.salt = passwords.install_salt(get_store(request))
+    if not cfg.passwords_enabled:
+        return reply
+    scope = hint_scope(request)
+    # An instance with passwords switched off answers like one that does not
+    # exist: saying "no passwords here" would confirm that it does.
+    try:
+        store = bind_scope(request, scope)
+    except instances.InstanceError:
+        reply.salt = fake_salt(cfg, scope)
+        return reply
+    if passwords_off(request):
+        reply.salt = fake_salt(cfg, scope)
+        return reply
+    reply.salt = passwords.install_salt(store)
     return reply
 
 
@@ -71,12 +91,23 @@ async def password_login(request: Request, body: PasswordLogin) -> SIGN_IN:
     """Unknown name, wrong password, a blocked or disabled account: all the
     same answer, after the same bcrypt. No CSRF token, for the same reason as
     /api/login."""
-    store, cfg = get_store(request), get_config(request)
+    cfg = get_config(request)
     name = passwords.normalize_username(body.username)[:64]
     address = client_ip(request.scope, cfg, trusted_for(cfg))
+    # The form is for the sign-in page's scope (INST-19); usernames are unique
+    # only within one (INST-17), so the lockout counts by both. A scope that
+    # does not resolve is refused like a wrong password, after the same
+    # bcrypt, and so is an instance with passwords switched off.
+    scope = hint_scope(request)
+    try:
+        store = await run(bind_scope, request, scope)
+        if await run(passwords_off, request):
+            store = None
+    except instances.InstanceError:
+        store = None
     # Reserved before the password is checked, so guesses sent in parallel
     # cannot all get past the lockout (see app/models/attempts.py).
-    by_name = NAMES.reserve(name)
+    by_name = NAMES.reserve(f"{scope}|{name}")
     if by_name is None:
         raise Refused(429, "login_locked")
     with by_name:
@@ -85,7 +116,7 @@ async def password_login(request: Request, body: PasswordLogin) -> SIGN_IN:
             raise Refused(429, "login_locked")
         with by_address:
             user = await run(passwords.check_password, store, name, body.password_digest)
-            signed = None if user is None else await run(passwords.start_password_sign_in, store, user, sign_in_rules(cfg))
+            signed = None if user is None or store is None else await run(passwords.start_password_sign_in, store, user, sign_in_rules(cfg))
             if signed is None:
                 by_name.failed()
                 by_address.failed()
@@ -102,7 +133,7 @@ def _session_id(request: Request) -> str:
     the account's others end."""
     cfg = get_config(request)
     try:
-        parts = split_credential(decrypt_cookie(cfg, request.cookies.get(cfg.session_cookie_name, "")))
+        parts = split_any_scope(decrypt_cookie(cfg, request.cookies.get(cfg.session_cookie_name, "")))
     except (CipherTextError, BadKeyError):
         return ""
     return "" if parts is None else parts[0]
@@ -138,20 +169,22 @@ def set_password(request: Request, body: SetPassword) -> SetPasswordReply:
     """Set the account's username and password, or with an empty
     password_digest remove the password. Session only: a key that could set
     one could turn itself into a session."""
+    if passwords_off(request):
+        raise override_refusal()
     refuse_key_born(request)
     store, cfg = get_store(request), get_config(request)
     user = actor_from(request).user
     digest = body.password_digest
     # Reserved before the code is checked (see app/models/attempts.py). A
     # right code here forgives nothing, as before: only a wrong one counts.
-    attempt = CODES.reserve(user.id)
+    attempt = CODES.reserve(account_key(request, user.id))
     if attempt is None:
         raise Refused(429, "two_factor_locked")
     with attempt:
         try:
             found = passwords.set_password(
                 store, user.id, body.username, digest, _session_id(request),
-                body.code, cfg.two_factor_enabled, cfg.secret_key,
+                body.code, cfg.two_factor_enabled,
             )
         except two_factor.WrongCodeError:
             attempt.failed()
@@ -175,12 +208,19 @@ class SetPasswordAccessReply(Reply):
 
 @route(
     "POST /api/owner/users/{user_id}/password-access", summary="Allow or block an account's password",
-    tag="Owner", role=OWNER, feature="passwords",
+    tag="Owner", role=INSTANCE_ADMIN, feature="passwords", errors=(403,),
 )
 def set_password_access(request: Request, body: SetPasswordAccess) -> SetPasswordAccessReply:
-    """The owner's per-account switch (RequireOwner). {allowed: false} stops
-    this account's password working and stops it setting one."""
-    if not passwords.set_blocked(get_store(request), body.user_id, not body.allowed):
+    """The per-account switch of the owner and, inside an instance, of its
+    instance admins (RequireInstanceAdmin, spec INST-29). {allowed: false}
+    stops this account's password working and stops it setting one."""
+    try:
+        found = passwords.set_blocked(get_store(request), body.user_id, not body.allowed, actor_from(request).user.id)
+    except OwnerProtectedError:
+        raise Refused(403, "nobody changes this for the owner", code=CODE_OWNER_PROTECTED) from None
+    except OwnerRequiredError:
+        raise Refused(403, "only the owner can do this to an instance admin", code=CODE_OWNER_REQUIRED) from None
+    if not found:
         raise Refused(404, "no such user")
     audit(request, KIND_ADMIN, "password access set", {"user_id": body.user_id, "allowed": body.allowed})
     return SetPasswordAccessReply(ok=True, password_blocked=not body.allowed)

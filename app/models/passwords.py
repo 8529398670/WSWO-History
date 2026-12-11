@@ -25,16 +25,13 @@ from app.core import encryption
 from app.core.db import BUCKET_META, BUCKET_SESSIONS, BUCKET_USERS, Store, Transaction
 from app.models import two_factor
 from app.models.sign_in import SignIn, SignInRules, start_sign_in_tx
-from app.models.users import User, list_users
+from app.models.login_tokens import dummy_compare
+from app.models.users import KIND_OWNER, OwnerSeatError, User, list_users, may_act_on_tx
 
 USERNAME_PATTERN = re.compile(r"^[a-z0-9._-]{3,32}$")
 DIGEST_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 META_SALT_KEY = "password_salt"
 
-# Compared against when there is no account to compare with, so an unknown
-# name takes as long to refuse as a wrong password. The value is never a match
-# for anything; only the time it takes matters.
-_dummy_hash = ""
 
 
 class BadUsernameError(ValueError):
@@ -103,7 +100,6 @@ def set_password(
     keep_session_id: str,
     code: object,
     two_factor_enabled: bool,
-    secret_key: str,
 ) -> bool:
     """Set the account's username and password, or with an empty digest
     remove the password. False if there is no such user.
@@ -130,10 +126,12 @@ def set_password(
         record = tx.get(BUCKET_USERS, user_id)
         if record is None:
             return False
+        if record.get("kind") == KIND_OWNER and not clearing:
+            raise OwnerSeatError()
         if record.get("password_blocked", False):
             raise PasswordBlockedError()
         if two_factor_enabled and record.get("totp_secret", "") != "":
-            two_factor.check_code(record, code, secret_key)
+            two_factor.check_code(record, code, store.root)
         if not clearing:
             if _username_taken(tx, name, user_id):
                 raise UsernameTakenError()
@@ -147,15 +145,22 @@ def set_password(
     return True
 
 
-def set_blocked(store: Store, user_id: int, blocked: bool) -> bool:
+def set_blocked(store: Store, user_id: int, blocked: bool, actor_id: int | None = None) -> bool:
     """The owner's per-account switch. The hash stays, so unblocking restores
     the password, and sessions stay signed in: this is about how an account
-    signs in, not about ending access. False if there is no such user."""
+    signs in, not about ending access. False if there is no such user.
 
-    def mutate(record: dict) -> None:
+    actor_id is someone acting through the web, held to may_act_on_tx: an
+    instance admin sets it for admins and below, and only the owner for an
+    instance admin (spec INST-29). None is the operator."""
+    with store.transaction() as tx:
+        record = tx.get(BUCKET_USERS, user_id)
+        if record is None:
+            return False
+        may_act_on_tx(tx, actor_id, record)
         record["password_blocked"] = blocked
-
-    return store.update_value(BUCKET_USERS, user_id, mutate) is not None
+        tx.put(BUCKET_USERS, user_id, record)
+    return True
 
 
 def _find_by_username(store: Store, username: str) -> User | None:
@@ -167,17 +172,19 @@ def _find_by_username(store: Store, username: str) -> User | None:
     return None
 
 
-def check_password(store: Store, username: object, digest: object) -> User | None:
+def check_password(store: Store | None, username: object, digest: object) -> User | None:
     """The account these sign in, or None. Every way of being wrong costs one
-    bcrypt comparison, so the time taken says nothing about which it was."""
-    global _dummy_hash
-    name = normalize_username(username)
+    bcrypt comparison, so the time taken says nothing about which it was. A
+    store of None is a scope that does not resolve, or one with passwords off
+    (spec INST-19): it costs the same, and signs nobody in."""
     good_digest = valid_digest(digest)
+    if store is None:
+        dummy_compare(digest if good_digest else "-" * 43)
+        return None
+    name = normalize_username(username)
     user = _find_by_username(store, name) if name != "" else None
     if user is None or not good_digest or user.disabled or user.password_blocked or not has_password(user):
-        if _dummy_hash == "":
-            _dummy_hash = encryption.bcrypt_hash(encryption.url_token(24))
-        encryption.bcrypt_compare(_dummy_hash, digest if good_digest else "-" * 43)
+        dummy_compare(digest if good_digest else "-" * 43)
         return None
     return user if encryption.bcrypt_compare(user.password_hash, digest) else None
 

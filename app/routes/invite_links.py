@@ -20,6 +20,7 @@ from app.models import webhooks
 from app.models.invite_links import INVITE_LINK_MAX_DAYS, INVITE_LINK_MAX_USES, InviteLink
 from app.models.users import User
 from app.routes.admin import DateTime, OkReply
+from app.routes.instance_limits import invite_links_off, override_refusal
 from app.routes.helpers import Dir, Page, Paged, Refused, get_store, match_rows, restore_refusal, sorted_page
 from app.routes.logs import audit
 from app.routes.logs import webhook_actor
@@ -120,13 +121,16 @@ class NewInviteLink(InviteLinkRow, kw_only=True):
 )
 def create_invite_link(request: Request, body: CreateInviteLink) -> NewInviteLink:
     """One link for a group (see invite_links.py's module docs), over HTTP or
-    the MCP admin_create_invite_link tool."""
+    the MCP admin_create_invite_link tool. Where the owner switched invite
+    links off for this instance, there is none to make: 404."""
+    if invite_links_off(request):
+        raise override_refusal()
     if not invite_links.valid_invite_link(body.label, body.max_uses, body.days):
         raise Refused(400, INVITE_LINK_LIMITS)
     actor = actor_from(request)
     credential, link = invite_links.issue_invite_link(get_store(request), body.label, body.max_uses, timedelta(days=body.days), actor.user.id, actor.lineage_key, body.role)
     audit(request, KIND_ADMIN, "invite link created", {"link_id": link.id, "label": link.label, "max_uses": link.max_uses, "role": link.role})
-    request.app.state.webhooks.emit(webhooks.EVENT_INVITE_LINK_CREATED, {"link_id": link.id, "label": link.label}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_INVITE_LINK_CREATED, {"link_id": link.id, "label": link.label}, actor=webhook_actor(request))
     return NewInviteLink(**msgspec.structs.asdict(_row(link, actor.user)), join_path=f"/join/{credential}")
 
 
@@ -239,7 +243,7 @@ def revoke_invite_link(request: Request, body: LinkIDPath) -> OkReply:
     if not invite_links.revoke_invite_link(get_store(request), body.link_id):
         raise Refused(404, "no such invite link")
     audit(request, KIND_ADMIN, "invite link revoked", {"link_id": body.link_id})
-    request.app.state.webhooks.emit(webhooks.EVENT_INVITE_LINK_REVOKED, {"link_id": body.link_id}, actor=webhook_actor(request))
+    request.app.state.webhooks.emit(get_store(request), webhooks.EVENT_INVITE_LINK_REVOKED, {"link_id": body.link_id}, actor=webhook_actor(request))
     return OkReply(ok=True)
 
 

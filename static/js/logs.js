@@ -37,8 +37,13 @@ const Logs = {
   days: new Map(),
 
   async init( me ) {
-    if ( !me.is_owner || !me.logs_enabled ) return;
+    // The owner reads the log of where they are; an instance admin their
+    // instance's own (spec INST-29). Deleting from it is the owner's.
+    const reader = me.is_owner || ( me.account_role === "instance_admin" && me.scope !== "c" );
+    if ( !reader || !me.logs_enabled ) return;
+    this.owner = me.is_owner;
     Dom.show( Dom.get( "logs-panel" ) , true );
+    Dom.show( Dom.get( "logs-prune" ) , this.owner );
     Dom.get( "logs-search-form" ).addEventListener( "submit" , ( event ) => {
       event.preventDefault();
       this.search();
@@ -310,7 +315,12 @@ const Logs = {
   },
 
   renderSettings( listing ) {
-    const settings = listing.settings || {};
+    // An instance admin has no settings to see: they are config.yaml's.
+    if ( !listing.settings ) {
+      Dom.text( Dom.get( "logs-settings" ) , I18n.get( "logs.used_line" ).replace( "{used}" , this.size( listing.total_bytes ) ) );
+      return;
+    }
+    const settings = listing.settings;
     let line = I18n.get( "logs.settings_line" )
       .replace( "{days}" , String( settings.retention_days ) )
       .replace( "{used}" , this.size( listing.total_bytes ) )
@@ -380,7 +390,7 @@ const Logs = {
       text: I18n.get( "logs.download_button" ),
       attrs: { href: Api.logDownloadPath( day.date ) , download: "logs-" + day.date + ".jsonl" },
     } );
-    const remove = day.date === this.today() ? null : Dom.el( "button" , {
+    const remove = day.date === this.today() || !this.owner ? null : Dom.el( "button" , {
       class: "btn btn-sm btn-outline-danger",
       text: I18n.get( "logs.delete_button" ),
       on: { click: () => this.onDeleteDay( day.date ) },

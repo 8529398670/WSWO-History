@@ -6,6 +6,12 @@
 
 Both are synchronous and run in the registry's worker thread, never on a
 request. What they last did is kept here, in memory, for /api/history/status.
+
+Each instance has its own archive, under its own storage directory
+(<instance>/storage/history/history.db), its own streaming keys, and its own
+record of what the jobs last did: Histories holds one History per instance,
+and each job runs once for every active instance with that instance's
+database (spec INST-9). Control has no history.
 """
 from __future__ import annotations
 
@@ -15,21 +21,112 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from app.core import db, instances
 from app.history import archive, services
+from app.models import streaming
 
 FEED_JOB = "history-feed"
 LINKS_JOB = "history-links"
 
+# Where an instance's archive lives, inside its storage directory, which
+# backups and instance exports carry.
+DIR_NAME = "history"
+DB_NAME = "history.db"
+
+
+def archive_path(store: db.Store) -> Path:
+    return store.storage_dir / DIR_NAME / DB_NAME
+
+
+def apply_settings(cfg: Any) -> None:
+    """Hand services.py the settings it reads: config.yaml's history
+    section, the same for every instance."""
+    services.settings["storefront"] = cfg.storefront
+    services.settings["youtube_daily_searches"] = cfg.youtube_daily_searches
+
+
+class NoHistory(Exception):
+    """Control.db, which holds no instance's data, has no archive."""
+
+
+class Histories:
+    """Every instance's History, each made on first use, keyed by scope."""
+
+    def __init__(self, settings: Callable[[], Any]) -> None:
+        self.settings = settings
+        # Called from a job's worker thread with (scope, plays added).
+        self.on_new_plays: Callable[[str, int], None] | None = None
+        self._lock = threading.Lock()
+        self._by_scope: dict[str, History] = {}
+
+    def apply_settings(self) -> None:
+        apply_settings(self.settings())
+
+    def for_store(self, store: db.Store) -> "History":
+        """store's History: its archive, made or brought up to date the
+        first time it is asked for."""
+        if store.scope == instances.CONTROL_SCOPE:
+            raise NoHistory()
+        path = archive_path(store)
+        with self._lock:
+            found = self._by_scope.get(store.scope)
+            if found is not None and found.db_path == path:
+                return found
+            history = History(path, store.scope, self.settings, self._notify)
+            history.open()
+            self._by_scope[store.scope] = history
+            return history
+
+    def _notify(self, scope: str, added: int) -> None:
+        listener = self.on_new_plays
+        if listener is not None:
+            listener(scope, added)
+
+    def _per_instance(self, manager: instances.Manager, run: Callable[["History", db.Store], tuple[str, str]]) -> Callable[[], tuple[str, str]]:
+        """A job run once for each active instance, like housekeeping.per_scope
+        but without control. One instance failing, by an error or by
+        raising, is reported and the rest still run."""
+
+        def job() -> tuple[str, str]:
+            notes: list[str] = []
+            errors: dict[str, str] = {}
+
+            def visit(instance: instances.Instance, store: db.Store) -> None:
+                note, error = run(self.for_store(store), store)
+                notes.append(note)
+                if error:
+                    errors[instance.iid] = error
+
+            for iid, failure in manager.each(visit).items():
+                errors[iid] = str(failure) or type(failure).__name__
+            note = notes[0] if len(notes) == 1 else f"ran in {len(notes)} instances"
+            return note, "; ".join(f"{iid}: {errors[iid]}" for iid in sorted(errors))
+
+        return job
+
+    def feed_job(self, manager: instances.Manager) -> Callable[[], tuple[str, str]]:
+        return self._per_instance(manager, lambda history, store: history.read_feed())
+
+    def links_job(self, manager: instances.Manager) -> Callable[[], tuple[str, str]]:
+        def run(history: History, store: db.Store) -> tuple[str, str]:
+            with streaming.credentials(store):
+                return history.resolve_links()
+
+        return self._per_instance(manager, run)
+
 
 class History:
-    """The archive's location, its settings, and what the jobs last did."""
+    """One instance's archive: its location, its settings, and what the jobs
+    last did there."""
 
-    def __init__(self, db_path: Path, settings: Callable[[], Any]) -> None:
+    def __init__(self, db_path: Path, scope: str, settings: Callable[[], Any],
+                 notify: Callable[[str, int], None] | None = None) -> None:
         # settings() is the running config's history section, read on every
         # pass so a [live] change on the Settings screen applies at once.
         self.db_path = db_path
+        self.scope = scope
         self.settings = settings
-        self.on_new_plays: Callable[[int], None] | None = None
+        self._notify = notify
         self._lock = threading.Lock()
         self._feed: dict[str, Any] = {"last_attempt": None, "last_success": None, "error": None}
         self._links: dict[str, Any] = {"last_run": None, "resolvedThisRun": 0, "error": None, "services": {}}
@@ -43,13 +140,18 @@ class History:
         archive.init_db(str(self.db_path)).close()
 
     def connect(self) -> Any:
+        if not self.db_path.exists():
+            # An instance restored from an export without one, or a fresh one.
+            self.open()
         return archive.connect(str(self.db_path))
 
+    def new_plays(self, added: int) -> None:
+        """Tell this instance's open pages, and start matching."""
+        if added and self._notify is not None:
+            self._notify(self.scope, added)
+
     def apply_settings(self) -> None:
-        """Hand services.py the settings it reads."""
-        cfg = self.settings()
-        services.settings["storefront"] = cfg.storefront
-        services.settings["youtube_daily_searches"] = cfg.youtube_daily_searches
+        apply_settings(self.settings())
 
     # -- status --------------------------------------------------------------
 
@@ -86,8 +188,7 @@ class History:
             return "", message
         with self._lock:
             self._feed.update(last_attempt=now, last_success=now, error=None)
-        if added and self.on_new_plays is not None:
-            self.on_new_plays(added)
+        self.new_plays(added)
         return f"{added} new plays", ""
 
     # -- the links -----------------------------------------------------------

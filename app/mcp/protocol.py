@@ -22,7 +22,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
-from app.core.security import Actor, actor_from
+from app.core.security import Actor, actor_from, bound_store
 from app.mcp.registry import Call, InvalidArguments, Refusal, Registry
 from app.core.error_codes import error_body
 
@@ -169,7 +169,7 @@ class Server:
             raise RpcError(INVALID_PARAMS, f"unknown tool: {name}")
 
         state = request.app.state
-        call = Call(actor=actor, store=state.store, config=state.settings.get(), request=request, args=args)
+        call = Call(actor=actor, store=bound_store(request), config=state.settings.get(), request=request, args=args)
         try:
             # Tools are synchronous and touch SQLite -- the threadpool rule.
             value = await run_in_threadpool(tool.call, call)

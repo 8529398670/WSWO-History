@@ -15,7 +15,7 @@ const Playlists = {
   // Typing in a number field waits for a pause, like a search box.
   typingMs: 400,
   limitMax: 1000,
-  isOwner: false,
+  setsKeys: false,
   defaultLimit: 100,
   showsSignature: "",
   createSignature: "",
@@ -23,7 +23,8 @@ const Playlists = {
   loadedOnce: false,
 
   init( me ) {
-    this.isOwner = Boolean( me.is_owner );
+    // Who may set the keys on the Streaming services screen (streaming.js).
+    this.setsKeys = Boolean( me.is_owner ) || me.account_role === "instance_admin";
     [ "playlists-show" , "playlists-order" , "playlists-service" ].forEach( ( id ) => {
       Dom.get( id ).addEventListener( "change" , () => this.refresh() );
     } );
@@ -160,8 +161,8 @@ const Playlists = {
       if ( state.canCreate ) {
         note.textContent = I18n.get( "playlists.ready" );
       } else {
-        note.textContent = I18n.fill( this.isOwner ? "playlists.needs" : "playlists.needs_other" , { fields: this.fieldNames( state.missingForCreate ) } );
-        if ( this.isOwner ) {
+        note.textContent = I18n.fill( this.setsKeys ? "playlists.needs" : "playlists.needs_other" , { fields: this.fieldNames( state.missingForCreate ) } );
+        if ( this.setsKeys ) {
           note.append( " " , Dom.el( "a" , { text: I18n.get( "playlists.needs_link" ) , attrs: { href: "/admin/streaming" } } ) );
         }
       }

@@ -21,7 +21,7 @@ from app.core.db import BUCKET_SIGN_IN_CHALLENGES, BUCKET_USERS, Store
 from app.models import from_iso, to_iso, utc_now
 from app.models import two_factor
 from app.models.sessions import new_session
-from app.models.sessions import split_credential
+from app.models.sessions import join_credential, split_credential
 from app.models.users import ServiceAccountError, User
 
 CHALLENGE_TTL_SECONDS = 5 * 60
@@ -77,8 +77,8 @@ def start_sign_in_tx(tx: Transaction, user: User, rules: SignInRules) -> SignIn:
             "minted_by_key": rules.minted_by_key,
             "issued_by": rules.issued_by,
         })
-        return SignIn(user_id=user.id, challenge=f"{challenge_id}.{secret}", issued_by=rules.issued_by)
-    session_id, session_credential, session = new_session(user.id, rules.session_ttl_seconds)
+        return SignIn(user_id=user.id, challenge=join_credential(tx.store, challenge_id, secret), issued_by=rules.issued_by)
+    session_id, session_credential, session = new_session(tx.store, user.id, rules.session_ttl_seconds)
     session.minted_by_key = rules.minted_by_key
     session.issued_by = rules.issued_by
     tx.put(BUCKET_SESSIONS, session_id, session.to_record())
@@ -96,20 +96,20 @@ def _live_challenge(record: dict | None, secret: str) -> bool:
 def challenge_user_id(store: Store, credential: object) -> int | None:
     """Whose challenge this is, or None for anything that is not a live one.
     The route needs to know before it checks a code, to count the guess."""
-    parts = split_credential(credential)
+    parts = split_credential(store, credential)
     if parts is None:
         return None
     record = store.get(BUCKET_SIGN_IN_CHALLENGES, parts[0])
     return record["user_id"] if _live_challenge(record, parts[1]) else None
 
 
-def finish_challenge(store: Store, credential: object, code: object, session_ttl_seconds: int, secret_key: str) -> tuple[SignIn, str]:
+def finish_challenge(store: Store, credential: object, code: object, session_ttl_seconds: int) -> tuple[SignIn, str]:
     """Spend a challenge and a code on a session, in one transaction, so two
     requests with the same code cannot both sign in, and an account disabled
     meanwhile is refused. Returns (sign-in, "totp" or "recovery"). Raises
     ChallengeInvalidError or two_factor.WrongCodeError; a wrong code leaves
     the challenge alive for another try."""
-    parts = split_credential(credential)
+    parts = split_credential(store, credential)
     if parts is None:
         raise ChallengeInvalidError()
     challenge_id, secret = parts
@@ -121,10 +121,10 @@ def finish_challenge(store: Store, credential: object, code: object, session_ttl
         if record is None or User.from_record(record).disabled or record.get("totp_secret", "") == "":
             raise ChallengeInvalidError()
 
-        method = two_factor.check_code(record, code, secret_key)
+        method = two_factor.check_code(record, code, store.root)
         tx.put(BUCKET_USERS, record["id"], record)
         tx.delete(BUCKET_SIGN_IN_CHALLENGES, challenge_id)
-        session_id, session_credential, session = new_session(record["id"], session_ttl_seconds)
+        session_id, session_credential, session = new_session(store, record["id"], session_ttl_seconds)
         session.minted_by_key = challenge.get("minted_by_key", "")
         session.issued_by = challenge.get("issued_by") or 0
         tx.put(BUCKET_SESSIONS, session_id, session.to_record())

@@ -27,7 +27,7 @@ from app.core import encryption
 from app.core.db import BUCKET_INVITE_LINKS, BUCKET_SESSIONS, BUCKET_USERS, Record, Store, Transaction
 from app.models import RestoreGoneError, deleted_long_ago, from_iso, mark_deleted, to_iso, unmark_deleted, utc_now
 from app.models.pins import name_closeness
-from app.models.sessions import new_session, split_credential
+from app.models.sessions import join_credential, new_session, split_credential
 from app.models.sign_in import SignIn, SignInRules, start_sign_in_tx
 from app.models.users import ROLE_USER, ROLE_VIEWER, RenameConflictError, User, create_user_tx, get_owner_id, get_user
 
@@ -188,7 +188,7 @@ def issue_invite_link(store: Store, label: str, max_uses: int, ttl: timedelta, c
         role=role,
     )
     store.put(BUCKET_INVITE_LINKS, link_id, link.to_record())
-    return f"{link_id}.{secret}", link
+    return join_credential(store, link_id, secret), link
 
 
 def issue_invite_link_as(store: Store, created_by: int, label: str, max_uses: int, days: int) -> tuple[str, InviteLink] | None:
@@ -205,10 +205,10 @@ def issue_invite_link_as(store: Store, created_by: int, label: str, max_uses: in
     return issue_invite_link(store, label, max_uses, timedelta(days=days), created_by)
 
 
-def _split(credential: object) -> tuple[str, str] | None:
+def _split(store: Store, credential: object) -> tuple[str, str] | None:
     if not isinstance(credential, str):
         return None
-    return split_credential(credential.strip().strip("/"))
+    return split_credential(store, credential.strip().strip("/"))
 
 
 def _usable(link: InviteLink, secret: str, creator: Record | None) -> bool:
@@ -225,7 +225,7 @@ def _usable(link: InviteLink, secret: str, creator: Record | None) -> bool:
 def load_invite_link(store: Store, credential: object) -> InviteLink:
     """Check a credential and return its live link, or raise
     InviteLinkInvalidError -- the same for every way it can be wrong."""
-    parts = _split(credential)
+    parts = _split(store, credential)
     record = None if parts is None else store.get(BUCKET_INVITE_LINKS, parts[0])
     if record is None:
         raise InviteLinkInvalidError()
@@ -238,7 +238,7 @@ def load_invite_link(store: Store, credential: object) -> InviteLink:
 def _load_invite_link_tx(tx: Transaction, credential: object) -> InviteLink:
     """load_invite_link inside the caller's transaction, so the checks and
     whatever the link is used for land together."""
-    parts = _split(credential)
+    parts = _split(tx.store, credential)
     record = None if parts is None else tx.get(BUCKET_INVITE_LINKS, parts[0])
     if record is None:
         raise InviteLinkInvalidError()
@@ -261,7 +261,7 @@ def join_invite_link(store: Store, credential: str, display_name: str, session_t
         user = create_user_tx(tx, display_name, link.role if link.role in INVITE_ROLES else ROLE_USER)
         link.accounts.append(user.id)
         tx.put(BUCKET_INVITE_LINKS, link.id, link.to_record())
-        session_id, session_credential, session = new_session(user.id, session_ttl_seconds)
+        session_id, session_credential, session = new_session(store, user.id, session_ttl_seconds)
         tx.put(BUCKET_SESSIONS, session_id, session.to_record())
     return session_credential, user
 

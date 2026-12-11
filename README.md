@@ -14,22 +14,30 @@ template (Starlette + uvicorn, SQLite, link-based login).
 ## What it does
 
 - **Archives the station feed.** A background job reads the station's play
-  history feed every `history.refresh_seconds` and adds new plays to
-  `storage/history/history.db`, a plain SQLite file.
+  history feed every `history.refresh_seconds` and adds new plays to each
+  instance's own archive, `instances/<iid>/storage/history/history.db` in the
+  app directory, a plain SQLite file.
 - **Links tracks to streaming services.** A second job resolves each track to
   its id on each configured service. Apple Music needs no keys; Spotify and
-  YouTube use the keys entered on the Streaming services card, and fall back to
-  search links without them.
+  YouTube use the keys entered on the Streaming services card (each instance
+  has its own), and fall back to search links without them.
 - **Builds playlists.** With a listener's one-time OAuth grant
-  (`scripts/run.sh manage authorize spotify|youtube`), playlists can be written
-  into their account.
-- **Moves between servers.** The owner's Import / export screen
-  (`/admin/import-export`) downloads the whole archive as one `history.db`, and
+  (`scripts/run.sh manage authorize spotify|youtube`, with
+  `--instance <iid>` when the server has more than one instance), playlists can
+  be written into their account.
+- **Moves between servers.** The Import / export screen
+  (`/admin/import-export`, for the owner and instance admins, inside an
+  instance) downloads that instance's archive as one `history.db`, and
   merges a `history.db` (this app's or the original's) or an "Every play" CSV
   into the archive. The merge only adds plays that are missing, so it never
   duplicates or replaces what a server has already logged.
 - **Login required for everything.** There is no public signup: the owner hands
   out login links or invite links.
+- **Instances.** One server can host several isolated instances, each with its
+  own accounts, archive, streaming keys and log, managed by the owner on the
+  Instances screen (`/owner/instances`). A server from before instances moves
+  its data into one, called "Default", on its first start: see
+  `scripts/run.sh manage migrate-instances --dry-run`.
 
 ## Running it
 

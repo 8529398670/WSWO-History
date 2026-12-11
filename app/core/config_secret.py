@@ -96,6 +96,10 @@ def write_secret(path: Path, key: str) -> None:
 # on one filesystem.
 ROTATION_DIR_NAME = ".rotate"
 ROTATION_MARKER = "pending"
+# Inside the staging folder: every database (control.db, each instance's
+# app.db, and each instance's log files), at its path relative to the app
+# directory.
+ROTATION_DATABASES = "databases"
 # Beside secret.key.
 SECRET_NEXT_SUFFIX = ".next"
 SECRET_RETIRED_SUFFIX = ".retired-"
@@ -130,12 +134,17 @@ def finish_rotation_data(app_dir: Path, database_path: Path, logs_dir: Path) -> 
     log onto the new file and corrupt it."""
     directory = rotation_dir(app_dir)
     database_path = Path(database_path)
-    staged = directory / database_path.name
-    if staged.is_file():
-        for extension in ("-wal", "-shm"):
-            database_path.with_name(database_path.name + extension).unlink(missing_ok=True)
-        os.replace(staged, database_path)
-        sync_dir(database_path.parent)
+    databases = directory / ROTATION_DATABASES
+    if databases.is_dir():
+        for staged in sorted(path for path in databases.rglob("*") if path.is_file() and not path.is_symlink()):
+            relative = staged.relative_to(databases)
+            live = database_path if relative == Path(database_path.name) else Path(app_dir) / relative
+            if staged.suffix == ".db":
+                for extension in ("-wal", "-shm"):
+                    live.with_name(live.name + extension).unlink(missing_ok=True)
+            live.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.replace(staged, live)
+            sync_dir(live.parent)
     staged_logs = directory / config.LOGS_DIR_NAME
     if staged_logs.is_dir():
         for entry in sorted(staged_logs.iterdir()):

@@ -121,10 +121,10 @@ def anonymous() -> dict[str, Any]:
 
 def entry(kind: str, level: str = LEVEL_INFO, **fields: Any) -> dict[str, Any]:
     """One log line: ts, kind, level, then whichever of request_id, actor, ip,
-    ua, request, ui, client, msg and detail are given. Empty ones are left
+    ua, request, ui, client, msg, detail and scope are given. Empty ones are left
     out."""
     record: dict[str, Any] = {"ts": fields.pop("ts", None) or now_iso(), "kind": kind, "level": level}
-    for name in ("request_id", "actor", "ip", "ua", "request", "ui", "client", "msg", "detail"):
+    for name in ("request_id", "actor", "ip", "ua", "request", "ui", "client", "msg", "detail", "scope"):
         value = fields.get(name)
         if value not in (None, "", {}, []):
             record[name] = value
@@ -309,6 +309,58 @@ class DayFile:
 
 _STOP = object()
 
+# One log per scope (spec INST-29). The Logger the app makes is the control
+# log, at <app_dir>/logs: the server's own events, the owner's control session
+# and every request that names no instance. Each instance keeps its own at
+# <app_dir>/instances/<iid>/logs, sealed under that instance's root key, so its
+# admins read it whole and nothing in it says another instance exists. An
+# entry's "scope" says which log it goes to (Logger.log). CONTROL_SCOPE is the
+# same "c" a credential carries (app.core.instances.CONTROL_SCOPE).
+CONTROL_SCOPE = "c"
+
+
+@dataclass(frozen=True)
+class ScopeFinder:
+    """Tells the control log where each instance's log lives."""
+
+    # An instance's log directory and the key its lines are sealed under (the
+    # instance's root key), or None for a scope with no live directory:
+    # unknown, purged, or deleted for good.
+    find: Callable[[str], tuple[Path, str] | None]
+    # Every instance with a directory, for pruning.
+    list: Callable[[], list[str]]
+
+
+def instance_scopes(manager: Any, secret_key: str) -> ScopeFinder:
+    """The ScopeFinder for an instances.Manager: <instance dir>/logs, sealed
+    under instances.root(secret_key, iid). An instance that is unknown, purged
+    or whose directory is gone has none, so nothing ever makes its directory
+    again."""
+    from app.core import config as app_config
+    from app.core import instances
+
+    def live(iid: str) -> Path | None:
+        if not instances.valid_iid(iid):
+            return None
+        row = manager.get(iid)
+        if row is None or row.status == instances.STATUS_PURGED:
+            return None
+        home = instances.instance_dir(manager.app_dir, iid)
+        if not home.is_dir():
+            return None
+        return home / app_config.LOGS_DIR_NAME
+
+    def find(scope: str) -> tuple[Path, str] | None:
+        directory = live(scope)
+        if directory is None:
+            return None
+        return directory, instances.root(secret_key, scope)
+
+    def names() -> list[str]:
+        return [row.iid for row in manager.list() if live(row.iid) is not None]
+
+    return ScopeFinder(find=find, list=names)
+
 
 class Logger:
     """Owns the logs directory. log() hands it an entry from any thread or the
@@ -345,9 +397,21 @@ class Logger:
         # every NUDGE_INTERVAL: what tells the Logs screen's live tail to look.
         # It must not block, and it is the callback's job to get to the event
         # loop. _unannounced and _nudged_at belong to the writer thread.
-        self.on_flushed: Callable[[], None] | None = None
+        # It is told which log it was (Logger.scope_name), so a page hears
+        # only its own. An instance's log with none of its own uses its
+        # parent's.
+        self.on_flushed: Callable[[str], None] | None = None
         self._unannounced = False
         self._nudged_at = 0.0
+
+        # An instance's id for an instance's log, "" for the control log;
+        # _scopes is the control log's instance logs (scoped()).
+        self.scope = ""
+        self._parent: Logger | None = None
+        self._finder: ScopeFinder | None = None
+        self._children: dict[str, Logger] = {}
+        self._children_lock = threading.Lock()
+        self._children_closed = False
 
         # Replaced in tests.
         self.now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)
@@ -363,6 +427,8 @@ class Logger:
         key. Replacing the whole (frozen) object is atomic, so a reader sees
         the old settings or the new, never a mix."""
         self.settings = replace(settings, dir=self.settings.dir, enabled=self.settings.enabled)
+        for child in self._open_children():
+            child.apply(settings)
 
     @property
     def dropped(self) -> int:
@@ -374,10 +440,19 @@ class Logger:
             return
         self._thread = threading.Thread(target=self._run, name="activity-log", daemon=True)
         self._thread.start()
+        for child in self._open_children():
+            child.start()
 
     def close(self) -> None:
         """Write whatever is queued and close the file. The lifespan calls it
-        on shutdown, after the server has stopped taking requests."""
+        on shutdown, after the server has stopped taking requests. Every
+        instance's log is closed with the control log, for good."""
+        with self._children_lock:
+            self._children_closed = True
+            open_children = list(self._children.values())
+            self._children = {}
+        for child in open_children:
+            child.close()
         if self._thread is None:
             with self._files_lock:
                 self._close_locked()
@@ -388,9 +463,21 @@ class Logger:
 
     def log(self, record: dict[str, Any]) -> None:
         """Queue an entry. Never blocks: a full queue drops it and counts it,
-        and the writer logs the count once it catches up."""
+        and the writer logs the count once it catches up.
+
+        An entry whose "scope" names an instance goes to that instance's log
+        (for_scope). One for an instance with no log stays in the control log,
+        scope kept to say which instance it was about."""
         if not self.enabled:
             return
+        scope = record.get("scope", "")
+        if scope and scope != self.scope_name:
+            target = self.for_scope(scope)
+            if target is not None and target is not self:
+                target.log(record)
+                return
+        elif scope:
+            record = {key: value for key, value in record.items() if key != "scope"}
         try:
             self._queue.put_nowait(record)
         except queue.Full:
@@ -430,6 +517,8 @@ class Logger:
         the next pass: the queue wait above comes round every FLUSH_INTERVAL,
         so the last entry of a burst is never left unseen."""
         callback = self.on_flushed
+        if callback is None and self._parent is not None:
+            callback = self._parent.on_flushed
         if callback is None or not self._unannounced:
             return
         now = time.monotonic()
@@ -438,9 +527,94 @@ class Logger:
         self._nudged_at = now
         self._unannounced = False
         try:
-            callback()
+            callback(self.scope_name)
         except Exception as error:  # noqa: BLE001 -- the log must outlive whatever is listening to it
             print(f"[logs] on_flushed failed: {error!r}", flush=True)
+
+    # -----------------------------------------------------------------------
+    # scopes
+    # -----------------------------------------------------------------------
+
+    @property
+    def scope_name(self) -> str:
+        """This log's scope: CONTROL_SCOPE, or an instance's id."""
+        return self.scope or CONTROL_SCOPE
+
+    def scoped(self, finder: ScopeFinder) -> None:
+        """Give the control log its instance logs. Call it before start."""
+        self._finder = finder
+
+    def for_scope(self, scope: str) -> "Logger | None":
+        """The log of one scope: this one for CONTROL_SCOPE or "", an
+        instance's own otherwise, made on first use. None when that instance
+        has no log: unknown, deleted, or this log has no instance logs."""
+        if scope in ("", self.scope_name):
+            return self
+        if self._finder is None:
+            return None
+        with self._children_lock:
+            if self._children_closed:
+                return None
+            found = self._children.get(scope)
+            if found is not None:
+                return found
+            where = self._finder.find(scope)
+            if where is None:
+                return None
+            directory, key = where
+            try:
+                directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+            except OSError as error:
+                print(f"[logs] could not make {directory}: {error}", flush=True)
+                return None
+            child = Logger(replace(self.settings, dir=directory), key, self.encrypt)
+            child.scope = scope
+            child._parent = self
+            child.now = self.now
+            if self._thread is not None:
+                child.start()
+            self._children[scope] = child
+            return child
+
+    def drop(self, scope: str) -> None:
+        """Close an instance's log, before its directory is deleted or put
+        back from a backup. A later entry for it opens it again, if the
+        directory is still there."""
+        with self._children_lock:
+            child = self._children.pop(scope, None)
+        if child is not None:
+            child.close()
+
+    def _open_children(self) -> list["Logger"]:
+        with self._children_lock:
+            return list(self._children.values())
+
+    def prune_all(self) -> dict[str, int]:
+        """prune for the control log and every instance's, which the hourly
+        job runs. One instance's failure does not stop the others; the first
+        is raised once all have been tried."""
+        result = self.prune()
+        failure: BaseException | None = None
+        if self._finder is not None:
+            for scope in self._finder.list():
+                child = self.for_scope(scope)
+                if child is None or child is self:
+                    continue
+                try:
+                    pruned = child.prune()
+                except OSError as error:
+                    failure = failure or error
+                    continue
+                for name, count in pruned.items():
+                    result[name] += count
+        if failure is not None:
+            raise failure
+        return result
+
+    @property
+    def dropped_all(self) -> int:
+        """dropped across the control log and every open instance log."""
+        return self._dropped + sum(child.dropped for child in self._open_children())
 
     def flush(self) -> None:
         with self._files_lock:

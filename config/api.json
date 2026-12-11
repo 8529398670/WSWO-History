@@ -51,6 +51,26 @@
         },
         "description": "The record has moved on: an undo too late, or a stale edit."
       },
+      "E410": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Gone for good: an instance that was deleted."
+      },
+      "E413": {
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error"
+            }
+          }
+        },
+        "description": "Over a size or storage limit."
+      },
       "E429": {
         "content": {
           "application/json": {
@@ -69,7 +89,7 @@
             }
           }
         },
-        "description": "In maintenance mode. Retry-After says when to try again."
+        "description": "In maintenance mode, or the instance is being restored. Retry-After says when to try again."
       }
     },
     "schemas": {
@@ -112,7 +132,7 @@
             "type": "boolean"
           },
           "may_mint_keys": {
-            "description": "Whether this key may make keys for other accounts. Only the owner switches it on.",
+            "description": "Whether this key may make keys for other accounts. Only the owner, or an instance admin on their own key, switches it on.",
             "type": "boolean"
           },
           "may_sign_in": {
@@ -213,7 +233,7 @@
             "type": "boolean"
           },
           "may_mint_keys": {
-            "description": "Whether this key may make keys for other accounts. Only the owner switches it on.",
+            "description": "Whether this key may make keys for other accounts. Only the owner, or an instance admin on their own key, switches it on.",
             "type": "boolean"
           },
           "may_sign_in": {
@@ -444,6 +464,87 @@
         ],
         "type": "object"
       },
+      "Instance": {
+        "properties": {
+          "accounts": {
+            "description": "Accounts in the instance, its owner seat left out. null when it is not active.",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "archived_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "auth_overrides": {
+            "properties": {
+              "api_keys_off": {
+                "type": "boolean"
+              },
+              "invite_links_off": {
+                "type": "boolean"
+              },
+              "passwords_off": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "iid": {
+            "type": "string"
+          },
+          "limits": {
+            "properties": {
+              "max_accounts": {
+                "description": "Accounts allowed. 0 uses the server's default.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "requests_per_minute": {
+                "description": "Requests per minute. 0 uses the server's default.",
+                "minimum": 0,
+                "type": "integer"
+              },
+              "storage_bytes": {
+                "description": "File bytes allowed. 0 uses the server's default.",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "max_accounts",
+              "requests_per_minute",
+              "storage_bytes"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accounts",
+          "archived_at",
+          "auth_overrides",
+          "created_at",
+          "iid",
+          "limits",
+          "name",
+          "status"
+        ],
+        "type": "object"
+      },
       "InviteLink": {
         "properties": {
           "created_by": {
@@ -624,7 +725,15 @@
             "type": "integer"
           },
           "settings": {
-            "type": "object"
+            "description": "config.yaml's logs settings, for the owner only; null for an instance admin.",
+            "oneOf": [
+              {
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "total_bytes": {
             "type": "integer"
@@ -712,6 +821,7 @@
         "properties": {
           "account_role": {
             "enum": [
+              "instance_admin",
               "admin",
               "user",
               "viewer"
@@ -748,7 +858,7 @@
             "type": "boolean"
           },
           "capabilities": {
-            "description": "The optional parts of that contract this app has on now: viewer_role, account_expiry, key_minting, invite_links, key_sign_in, service_accounts, key_grants, error_codes, key_rotation, admin_sessions, owner_sign_in, user_theme.",
+            "description": "The optional parts of that contract this app has on now: viewer_role, account_expiry, key_minting, invite_links, key_sign_in, service_accounts, key_grants, error_codes, key_rotation, admin_sessions, owner_sign_in, user_theme, instances.",
             "items": {
               "type": "string"
             },
@@ -785,6 +895,29 @@
           "id": {
             "type": "integer"
           },
+          "instance": {
+            "description": "The instance this credential belongs to. Absent in control.",
+            "oneOf": [
+              {
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The owner's name for it: for the owner only.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "id"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "invite_links_enabled": {
             "description": "Whether invite links are on.",
             "type": "boolean",
@@ -802,7 +935,8 @@
             "description": "person, or service for an account that only has API keys and is never signed into (ProjectPortal's own).",
             "enum": [
               "person",
-              "service"
+              "service",
+              "owner"
             ],
             "type": "string"
           },
@@ -878,10 +1012,15 @@
           "role": {
             "description": "The effective role: never higher than an API key's own. A viewer may read, and change nothing.",
             "enum": [
+              "instance_admin",
               "admin",
               "user",
               "viewer"
             ],
+            "type": "string"
+          },
+          "scope": {
+            "description": "c for the owner's control session, else the id of the instance this credential belongs to.",
             "type": "string"
           },
           "shortcuts": {
@@ -988,6 +1127,7 @@
           "passwords_enabled",
           "repo",
           "role",
+          "scope",
           "shortcuts",
           "show_about",
           "theme_id",
@@ -1100,7 +1240,7 @@
             "type": "boolean"
           },
           "may_mint_keys": {
-            "description": "Whether this key may make keys for other accounts. Only the owner switches it on.",
+            "description": "Whether this key may make keys for other accounts. Only the owner, or an instance admin on their own key, switches it on.",
             "type": "boolean"
           },
           "may_sign_in": {
@@ -1964,10 +2104,11 @@
             "type": "integer"
           },
           "kind": {
-            "description": "person, or service for an account with API keys only (ProjectPortal's own).",
+            "description": "person; service for an account with API keys only (ProjectPortal's own); owner for the owner's own account in an instance.",
             "enum": [
               "person",
-              "service"
+              "service",
+              "owner"
             ],
             "type": "string"
           },
@@ -1991,6 +2132,7 @@
           },
           "role": {
             "enum": [
+              "instance_admin",
               "admin",
               "user",
               "viewer"
@@ -2119,7 +2261,7 @@
     }
   },
   "info": {
-    "description": "Every route this server answers, apart from the pages at /login/*, /join/* and /docs/*. Generated from the code by scripts/api_docs.sh: an app's own routes get their docs the same way, and a test fails until they do.",
+    "description": "Every route this server answers, apart from the pages at /login/*, /join/*, /i/{scope} and /docs/*. Generated from the code by scripts/api_docs.sh: an app's own routes get their docs the same way, and a test fails until they do.",
     "title": "WSWO-History API",
     "version": "1.0.0"
   },
@@ -5490,7 +5632,7 @@
     },
     "/api/admin/storage": {
       "get": {
-        "description": "How many bytes everyone's files use together, and the disk's free and total bytes where the system says.",
+        "description": "How many bytes everyone's files use together, and this instance's storage limit (0 for none).",
         "operationId": "get_api_admin_storage",
         "responses": {
           "200": {
@@ -5498,12 +5640,8 @@
               "application/json": {
                 "schema": {
                   "properties": {
-                    "disk_free_bytes": {
-                      "description": "Left out where the system will not say.",
-                      "type": "integer"
-                    },
-                    "disk_total_bytes": {
-                      "description": "Left out where the system will not say.",
+                    "quota_bytes": {
+                      "description": "The instance's storage limit, or 0 for none.",
                       "type": "integer"
                     },
                     "used_bytes": {
@@ -5511,6 +5649,7 @@
                     }
                   },
                   "required": [
+                    "quota_bytes",
                     "used_bytes"
                   ],
                   "type": "object"
@@ -5982,6 +6121,9 @@
           },
           "403": {
             "$ref": "#/components/responses/E403"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
           },
           "429": {
             "$ref": "#/components/responses/E429"
@@ -6666,6 +6808,9 @@
           "404": {
             "$ref": "#/components/responses/E404"
           },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
           "429": {
             "$ref": "#/components/responses/E429"
           },
@@ -6690,7 +6835,7 @@
     },
     "/api/admin/users/{user_id}/rename": {
       "post": {
-        "description": "Change another account's display name (1-80 characters). Only the owner renames an admin. expect, when given, is the name you think it has now; if it changed meanwhile the rename is refused with the current name.",
+        "description": "Change another account's display name (1-80 characters). Only the owner, or an instance admin, renames an admin. expect, when given, is the name you think it has now; if it changed meanwhile the rename is refused with the current name.",
         "operationId": "post_api_admin_users_user_id_rename",
         "parameters": [
           {
@@ -6976,7 +7121,7 @@
     },
     "/api/admin/users/{user_id}/role": {
       "post": {
-        "description": "Make an account an admin, an ordinary user, or a viewer, who may read but change nothing. Only the owner takes an admin's rights away; the owner is always an admin, and nobody changes their own role. Becoming an admin ends the account's sessions and live login link.",
+        "description": "Make an account an admin, an ordinary user, or a viewer, who may read but change nothing. Only the owner takes an admin's rights away; the owner is always an admin, and nobody changes their own role. Becoming an admin ends the account's sessions and live login link. Inside an instance, only the owner makes or unmakes an instance_admin, and an instance_admin may take an admin's rights away.",
         "operationId": "post_api_admin_users_user_id_role",
         "parameters": [
           {
@@ -7002,6 +7147,7 @@
                   },
                   "role": {
                     "enum": [
+                      "instance_admin",
                       "admin",
                       "user",
                       "viewer"
@@ -8433,6 +8579,7 @@
                       "properties": {
                         "role": {
                           "enum": [
+                            "instance_admin",
                             "admin",
                             "user",
                             "viewer"
@@ -8460,6 +8607,7 @@
                     "properties": {
                       "role": {
                         "enum": [
+                          "instance_admin",
                           "admin",
                           "user",
                           "viewer"
@@ -9039,6 +9187,9 @@
           },
           "409": {
             "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
           },
           "429": {
             "$ref": "#/components/responses/E429"
@@ -11737,7 +11888,7 @@
     },
     "/api/keys/{key_id}/mint-keys": {
       "post": {
-        "description": "Owner only, on one of your own admin-role keys. When on, the key may make keys for other accounts (never the owner's) through POST /api/admin/users/{user_id}/keys, list them, and revoke them. Each key it makes records it, and revoking or deleting this key revokes them all.",
+        "description": "The owner or an instance admin, on one of your own admin-role keys. When on, the key may make keys for other accounts (never the owner's) through POST /api/admin/users/{user_id}/keys, list them, and revoke them. Each key it makes records it, and revoking or deleting this key revokes them all.",
         "operationId": "post_api_keys_key_id_mint_keys",
         "parameters": [
           {
@@ -12767,6 +12918,97 @@
         ]
       }
     },
+    "/api/owner/control": {
+      "post": {
+        "operationId": "post_api_owner_control",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "expires_at": {
+                      "description": "null when it never expires.",
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "expires_in_seconds": {
+                      "description": "0 when it never expires.",
+                      "type": "integer"
+                    },
+                    "login_path": {
+                      "description": "Path of the login link. A credential: treat it like a password.",
+                      "type": "string"
+                    },
+                    "max_uses": {
+                      "description": "0 when unlimited.",
+                      "type": "integer"
+                    },
+                    "unlimited": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "expires_at",
+                    "expires_in_seconds",
+                    "login_path",
+                    "max_uses",
+                    "unlimited"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Go back to the Instances screen",
+        "tags": [
+          "Instances"
+        ],
+        "x-required-role": "owner"
+      }
+    },
     "/api/owner/history/export/history.db": {
       "get": {
         "description": "A consistent copy of the archive, safe while the feed is being read. Import it on another server with POST /api/owner/history/import.",
@@ -12801,7 +13043,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       }
     },
     "/api/owner/history/import": {
@@ -12910,6 +13152,1080 @@
         "summary": "Merge a history file into the archive",
         "tags": [
           "Owner"
+        ],
+        "x-required-role": "instance_admin"
+      }
+    },
+    "/api/owner/instances": {
+      "get": {
+        "description": "Every instance, for the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
+        "operationId": "get_api_owner_instances",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "instances": {
+                      "items": {
+                        "$ref": "#/components/schemas/Instance"
+                      },
+                      "type": "array"
+                    },
+                    "legacy_credentials": {
+                      "description": "Links, keys and browsers from before instances still work in the instance they were moved into.",
+                      "type": "boolean"
+                    },
+                    "legacy_instance": {
+                      "description": "The instance they work in.",
+                      "type": "string"
+                    },
+                    "legacy_used_30d": {
+                      "description": "How many of them were used in the last 30 days: sessions, keys and links, each counted once. Only while they still work.",
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "instances",
+                    "legacy_credentials"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Every instance",
+        "tags": [
+          "Instances"
+        ],
+        "x-mcp-http": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+        "x-required-role": "admin"
+      },
+      "post": {
+        "description": "Makes an instance and its first instance admin, and answers that admin's one-use login link. For the owner's session in control, or a service account's admin key in control (ProjectPortal's); a key also gets portal_key, an admin key for a service account of the same name inside the new instance, lasting as long as the calling key.",
+        "operationId": "post_api_owner_instances",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "admin_name": {
+                    "description": "Name of its first instance admin. Defaults to Instance admin.",
+                    "maxLength": 80,
+                    "type": "string"
+                  },
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "name": {
+                    "description": "The instance's name. Only the owner sees it.",
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "admin_user_id": {
+                      "type": "integer"
+                    },
+                    "expires_at": {
+                      "description": "null when it never expires.",
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "expires_in_seconds": {
+                      "description": "0 when it never expires.",
+                      "type": "integer"
+                    },
+                    "iid": {
+                      "type": "string"
+                    },
+                    "login_path": {
+                      "description": "Path of the login link. A credential: treat it like a password.",
+                      "type": "string"
+                    },
+                    "max_uses": {
+                      "description": "0 when unlimited.",
+                      "type": "integer"
+                    },
+                    "portal_key": {
+                      "description": "Only when a control key made the instance: an admin key, shown only now, for a service account of the same name inside it.",
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/NewAPIKey"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "unlimited": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "admin_user_id",
+                    "expires_at",
+                    "expires_in_seconds",
+                    "iid",
+                    "login_path",
+                    "max_uses",
+                    "unlimited"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Create an instance",
+        "tags": [
+          "Instances"
+        ],
+        "x-mcp-http": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+        "x-required-role": "admin"
+      }
+    },
+    "/api/owner/instances/legacy-credentials/end": {
+      "post": {
+        "operationId": "post_api_owner_instances_legacy_credentials_end",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Stop credentials from before instances working",
+        "tags": [
+          "Instances"
+        ],
+        "x-required-role": "owner"
+      }
+    },
+    "/api/owner/instances/{iid}/accounts": {
+      "get": {
+        "operationId": "get_api_owner_instances_iid_accounts",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "users": {
+                      "items": {
+                        "$ref": "#/components/schemas/User"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "users"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "An instance's accounts",
+        "tags": [
+          "Instances"
+        ],
+        "x-required-role": "owner"
+      }
+    },
+    "/api/owner/instances/{iid}/admins": {
+      "post": {
+        "description": "Makes an account of an instance its instance admin (on: true), or an admin again (on: false). For the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
+        "operationId": "post_api_owner_instances_iid_admins",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "on": {
+                    "description": "true makes the account an instance admin; false makes it an admin.",
+                    "type": "boolean"
+                  },
+                  "user_id": {
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "on",
+                  "user_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Appoint or remove an instance admin",
+        "tags": [
+          "Instances"
+        ],
+        "x-mcp-http": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+        "x-required-role": "admin"
+      }
+    },
+    "/api/owner/instances/{iid}/archive": {
+      "post": {
+        "operationId": "post_api_owner_instances_iid_archive",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "410": {
+            "$ref": "#/components/responses/E410"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Archive an instance",
+        "tags": [
+          "Instances"
+        ],
+        "x-required-role": "owner"
+      }
+    },
+    "/api/owner/instances/{iid}/auth-overrides": {
+      "post": {
+        "operationId": "post_api_owner_instances_iid_auth_overrides",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "api_keys_off": {
+                    "type": "boolean"
+                  },
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "invite_links_off": {
+                    "type": "boolean"
+                  },
+                  "passwords_off": {
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "410": {
+            "$ref": "#/components/responses/E410"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Tighten sign-in for one instance",
+        "tags": [
+          "Instances"
+        ],
+        "x-required-role": "owner"
+      }
+    },
+    "/api/owner/instances/{iid}/enter": {
+      "post": {
+        "operationId": "post_api_owner_instances_iid_enter",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "expires_at": {
+                      "description": "null when it never expires.",
+                      "format": "date-time",
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "expires_in_seconds": {
+                      "description": "0 when it never expires.",
+                      "type": "integer"
+                    },
+                    "login_path": {
+                      "description": "Path of the login link. A credential: treat it like a password.",
+                      "type": "string"
+                    },
+                    "max_uses": {
+                      "description": "0 when unlimited.",
+                      "type": "integer"
+                    },
+                    "unlimited": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "expires_at",
+                    "expires_in_seconds",
+                    "login_path",
+                    "max_uses",
+                    "unlimited"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Go into an instance as its owner",
+        "tags": [
+          "Instances"
+        ],
+        "x-required-role": "owner"
+      }
+    },
+    "/api/owner/instances/{iid}/export": {
+      "post": {
+        "operationId": "post_api_owner_instances_iid_export",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "include_key": {
+                    "description": "Put the instance's own key in the file, so it opens without this container. Never secret.key.",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/gzip": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "410": {
+            "$ref": "#/components/responses/E410"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Download one instance",
+        "tags": [
+          "Instances"
+        ],
+        "x-required-role": "owner"
+      }
+    },
+    "/api/owner/instances/{iid}/limits": {
+      "post": {
+        "operationId": "post_api_owner_instances_iid_limits",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "max_accounts": {
+                    "description": "Accounts allowed. 0 uses the server's default.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "requests_per_minute": {
+                    "description": "Requests per minute. 0 uses the server's default.",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "storage_bytes": {
+                    "description": "File bytes allowed. 0 uses the server's default.",
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "max_accounts",
+                  "requests_per_minute",
+                  "storage_bytes"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "410": {
+            "$ref": "#/components/responses/E410"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Set an instance's limits",
+        "tags": [
+          "Instances"
+        ],
+        "x-required-role": "owner"
+      }
+    },
+    "/api/owner/instances/{iid}/rename": {
+      "post": {
+        "description": "Renames an instance. For the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
+        "operationId": "post_api_owner_instances_iid_rename",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "name": {
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "410": {
+            "$ref": "#/components/responses/E410"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Rename an instance",
+        "tags": [
+          "Instances"
+        ],
+        "x-mcp-http": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+        "x-required-role": "admin"
+      }
+    },
+    "/api/owner/instances/{iid}/restore": {
+      "post": {
+        "operationId": "post_api_owner_instances_iid_restore",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "410": {
+            "$ref": "#/components/responses/E410"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Bring an archived instance back",
+        "tags": [
+          "Instances"
         ],
         "x-required-role": "owner"
       }
@@ -13090,7 +14406,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       },
       "x-feature": "logs"
     },
@@ -13171,7 +14487,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       },
       "x-feature": "logs"
     },
@@ -13304,7 +14620,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       },
       "x-feature": "logs"
     },
@@ -13344,7 +14660,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       },
       "post": {
         "operationId": "post_api_owner_logs_ip_names",
@@ -13427,7 +14743,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       },
       "x-feature": "logs"
     },
@@ -13503,7 +14819,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       },
       "x-feature": "logs"
     },
@@ -13613,7 +14929,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       },
       "x-feature": "logs"
     },
@@ -13730,6 +15046,9 @@
           },
           "404": {
             "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
           },
           "429": {
             "$ref": "#/components/responses/E429"
@@ -14022,6 +15341,74 @@
       },
       "x-feature": "settings"
     },
+    "/api/owner/storage": {
+      "get": {
+        "operationId": "get_api_owner_storage",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "disk_free_bytes": {
+                      "description": "Left out where the system will not say.",
+                      "type": "integer"
+                    },
+                    "disk_total_bytes": {
+                      "description": "Left out where the system will not say.",
+                      "type": "integer"
+                    },
+                    "instances": {
+                      "items": {
+                        "properties": {
+                          "bytes": {
+                            "description": "Everything in the instance's folder: database, files and log.",
+                            "type": "integer"
+                          },
+                          "iid": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "bytes",
+                          "iid"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "instances"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "The disk, and each instance's share",
+        "tags": [
+          "Instances"
+        ],
+        "x-required-role": "owner"
+      }
+    },
     "/api/owner/streaming": {
       "get": {
         "operationId": "get_api_owner_streaming",
@@ -14064,7 +15451,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       },
       "post": {
         "description": "Sets or clears some of one service's keys and tokens. Values are stored encrypted and never returned.",
@@ -14150,7 +15537,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       }
     },
     "/api/owner/users/{user_id}/password-access": {
@@ -14239,7 +15626,7 @@
         "tags": [
           "Owner"
         ],
-        "x-required-role": "owner"
+        "x-required-role": "instance_admin"
       },
       "x-feature": "passwords"
     },
@@ -15739,6 +17126,9 @@
     },
     {
       "name": "History"
+    },
+    {
+      "name": "Instances"
     }
   ]
 }

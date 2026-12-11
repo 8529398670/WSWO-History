@@ -16,7 +16,7 @@ import time
 from app.core import encryption
 from app.core.db import BUCKET_USERS, Record, Store
 from app.models.sessions import destroy_other_sessions_for_user
-from app.models.users import KIND_SERVICE, ServiceAccountError, User
+from app.models.users import KIND_OWNER, KIND_SERVICE, OwnerSeatError, ServiceAccountError, User
 
 RECOVERY_CODE_COUNT = 10
 
@@ -54,12 +54,12 @@ def _normalize_recovery_code(code: str) -> str:
     return "".join(character for character in code.upper() if character.isalnum())
 
 
-def _matches_totp(encrypted_secret: str, code: str, after_step: int, secret_key: str) -> int | None:
-    secret = encryption.xchacha_decrypt_string(encryption.subkey(secret_key, encryption.PURPOSE_TOTP), encrypted_secret)
+def _matches_totp(encrypted_secret: str, code: str, after_step: int, root: str) -> int | None:
+    secret = encryption.xchacha_decrypt_string(encryption.subkey(root, encryption.PURPOSE_TOTP), encrypted_secret)
     return encryption.totp_match(secret, code, int(time.time()), after_step)
 
 
-def check_code(record: Record, code: object, secret_key: str) -> str:
+def check_code(record: Record, code: object, root: str) -> str:
     """Check a code against a user record and use it up: a TOTP step can not
     be used twice, and a recovery code is gone once used. Returns "totp" or
     "recovery"; raises WrongCodeError.
@@ -73,7 +73,7 @@ def check_code(record: Record, code: object, secret_key: str) -> str:
         raise WrongCodeError()
 
     if len(code) == encryption.TOTP_DIGITS and code.isascii() and code.isdigit():
-        step = _matches_totp(record["totp_secret"], code, record.get("totp_last_step", 0), secret_key)
+        step = _matches_totp(record["totp_secret"], code, record.get("totp_last_step", 0), root)
         if step is None:
             raise WrongCodeError()
         record["totp_last_step"] = step
@@ -88,7 +88,7 @@ def check_code(record: Record, code: object, secret_key: str) -> str:
     return "recovery"
 
 
-def start_setup(store: Store, user_id: int, secret_key: str) -> str | None:
+def start_setup(store: Store, user_id: int) -> str | None:
     """Make a secret for the person to add to their app, and hold it until
     they prove it worked. Starting again replaces it. Returns the secret, or
     None if there is no such user. Raises AlreadyOnError."""
@@ -97,14 +97,16 @@ def start_setup(store: Store, user_id: int, secret_key: str) -> str | None:
     def mutate(record: Record) -> None:
         if record.get("kind") == KIND_SERVICE:
             raise ServiceAccountError()
+        if record.get("kind") == KIND_OWNER:
+            raise OwnerSeatError()
         if _record_is_on(record):
             raise AlreadyOnError()
-        record["totp_pending"] = encryption.xchacha_encrypt_string(encryption.subkey(secret_key, encryption.PURPOSE_TOTP), secret)
+        record["totp_pending"] = encryption.xchacha_encrypt_string(encryption.subkey(store.root, encryption.PURPOSE_TOTP), secret)
 
     return secret if store.update_value(BUCKET_USERS, user_id, mutate) is not None else None
 
 
-def confirm_setup(store: Store, user_id: int, code: object, secret_key: str, keep_session_id: str = "") -> list[str] | None:
+def confirm_setup(store: Store, user_id: int, code: object, keep_session_id: str = "") -> list[str] | None:
     """Turn 2FA on, once a code proves the app has the secret. Returns the
     recovery codes -- the only time they exist in readable form -- or None if
     there is no such user. Raises WrongCodeError or AlreadyOnError. Every
@@ -119,7 +121,7 @@ def confirm_setup(store: Store, user_id: int, code: object, secret_key: str, kee
         pending = record.get("totp_pending", "")
         if pending == "" or not isinstance(code, str):
             raise WrongCodeError()
-        step = _matches_totp(pending, code.strip().replace(" ", ""), 0, secret_key)
+        step = _matches_totp(pending, code.strip().replace(" ", ""), 0, store.root)
         if step is None:
             raise WrongCodeError()
         record["totp_secret"] = pending
@@ -142,7 +144,7 @@ def clear_record(record: Record) -> None:
     record["recovery_hashes"] = []
 
 
-def disable(store: Store, user_id: int, code: object, secret_key: str) -> bool:
+def disable(store: Store, user_id: int, code: object) -> bool:
     """Turn 2FA off, which takes a valid code: a stolen session must not be
     able to remove it. False if there is no such user. Raises NotOnError or
     WrongCodeError."""
@@ -150,7 +152,7 @@ def disable(store: Store, user_id: int, code: object, secret_key: str) -> bool:
     def mutate(record: Record) -> None:
         if not _record_is_on(record):
             raise NotOnError()
-        check_code(record, code, secret_key)
+        check_code(record, code, store.root)
         clear_record(record)
 
     return store.update_value(BUCKET_USERS, user_id, mutate) is not None

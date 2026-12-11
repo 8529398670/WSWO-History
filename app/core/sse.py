@@ -15,7 +15,8 @@ stream holds a connection for as long as it lives.
 An open stream is also a request that was authorised once, possibly hours ago.
 So every tick it is asked again, and ends when the answer is no.
 
-Everything but publish_from_thread runs on the event loop.
+Everything but publish_from_thread runs on the event loop. For a set of hubs
+kept by key (Hubs), a thread passes the key: loop.call_soon_threadsafe(hubs.publish, key, message).
 """
 from __future__ import annotations
 
@@ -110,6 +111,43 @@ class Hub:
         self.closed = True
         for client in self.clients:
             client.close()
+
+
+class Hubs:
+    """One Hub per key, each made on first use: the Logs screen has one per
+    scope, so a page hears only its own log change and one instance's open
+    pages never take another's places (spec INST-29). Everything on the event
+    loop, like Hub."""
+
+    def __init__(self, max_clients: int = MAX_CLIENTS) -> None:
+        self.max_clients = max_clients
+        self.hubs: dict[str, Hub] = {}
+        self.closed = False
+
+    def for_key(self, key: str) -> Hub:
+        """key's hub, made now if it is new. After close it is a closed hub,
+        which refuses everyone."""
+        hub = self.hubs.get(key)
+        if hub is not None:
+            return hub
+        hub = Hub(self.max_clients)
+        if self.closed:
+            hub.close()
+            return hub
+        self.hubs[key] = hub
+        return hub
+
+    def publish(self, key: str, message: bytes) -> None:
+        """Send to everyone on key's hub, if anyone ever was."""
+        hub = self.hubs.get(key)
+        if hub is not None:
+            hub.publish(message)
+
+    def close(self) -> None:
+        """Close every hub, and any made later."""
+        self.closed = True
+        for hub in list(self.hubs.values()):
+            hub.close()
 
 
 def publish_from_thread(loop: asyncio.AbstractEventLoop, hub: Hub, message: bytes) -> None:

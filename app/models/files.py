@@ -163,12 +163,14 @@ def sealed_offset(index: int) -> int:
     return index * (CHUNK_BYTES + CHUNK_OVERHEAD)
 
 
-def upload_path(cfg: Config, file_id: str) -> Path:
-    return cfg.files.uploads_dir / file_id
+def upload_path(store: Store, file_id: str) -> Path:
+    """Where an upload still arriving is, beside its scope's database."""
+    return store.uploads_dir / file_id
 
 
-def finished_path(cfg: Config, file_id: str) -> Path:
-    return cfg.files.dir / file_id
+def finished_path(store: Store, file_id: str) -> Path:
+    """Where a finished file is, in its scope's storage."""
+    return store.files_dir / file_id
 
 
 def clean_name(name: str) -> str:
@@ -215,7 +217,7 @@ def create_file(store: Store, cfg: Config, user_id: int, name: str, declared_typ
         chunks=chunk_count(size),
         received=0,
         state=UPLOADING,
-        key=encryption.xchacha_encrypt_string(encryption.subkey(cfg.secret_key, encryption.PURPOSE_FILES), config_secret.generate_secret()),
+        key=encryption.xchacha_encrypt_string(encryption.subkey(store.root, encryption.PURPOSE_FILES), config_secret.generate_secret()),
         created_at=now,
         updated_at=now,
     )
@@ -247,13 +249,13 @@ def write_chunk(store: Store, cfg: Config, file: File, index: int, plain: bytes)
     caller holds the UploadLocks entry and has checked index is the next one."""
     if len(plain) != file.chunk_length(index):
         raise ChunkSizeError()
-    file_key = encryption.xchacha_decrypt_string(encryption.subkey(cfg.secret_key, encryption.PURPOSE_FILES), file.key)
+    file_key = encryption.xchacha_decrypt_string(encryption.subkey(store.root, encryption.PURPOSE_FILES), file.key)
     sealed = encryption.xchacha_encrypt_bound(file_key, plain, file.bound(index))
 
-    cfg.files.uploads_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
+    store.uploads_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
     flags = os.O_WRONLY | (os.O_CREAT if index == 0 else 0)
     try:
-        descriptor = os.open(upload_path(cfg, file.id), flags, 0o600)
+        descriptor = os.open(upload_path(store, file.id), flags, 0o600)
     except FileNotFoundError:
         raise FileMissingError() from None
     try:
@@ -282,10 +284,10 @@ def finish_file(store: Store, cfg: Config, file: File) -> File:
     crash between the two, it finds the file already moved and goes on."""
     # Both, here rather than at startup: an empty file has written no piece,
     # and a restore replaces storage/ with whatever the backup held.
-    for directory in (cfg.files.dir, cfg.files.uploads_dir):
+    for directory in (store.files_dir, store.uploads_dir):
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    source = upload_path(cfg, file.id)
-    target = finished_path(cfg, file.id)
+    source = upload_path(store, file.id)
+    target = finished_path(store, file.id)
     if file.chunks == 0:
         source.touch(mode=0o600)
     try:
@@ -366,11 +368,11 @@ class FileReader:
     whatever the size. A piece that does not open raises, and nothing from it is
     handed out."""
 
-    def __init__(self, cfg: Config, file: File) -> None:
+    def __init__(self, store: Store, file: File) -> None:
         self.file = file
-        self.key = encryption.xchacha_decrypt_string(encryption.subkey(cfg.secret_key, encryption.PURPOSE_FILES), file.key)
+        self.key = encryption.xchacha_decrypt_string(encryption.subkey(store.root, encryption.PURPOSE_FILES), file.key)
         try:
-            self.source = finished_path(cfg, file.id).open("rb")
+            self.source = finished_path(store, file.id).open("rb")
         except FileNotFoundError:
             raise FileMissingError() from None
         if os.fstat(self.source.fileno()).st_size != file.sealed_size:
@@ -409,8 +411,8 @@ def sweep_files(store: Store, cfg: Config) -> tuple[int, int]:
 
     removed = store.delete_where(BUCKET_FILES, gone)
     for file_id in doomed:
-        upload_path(cfg, file_id).unlink(missing_ok=True)
-        finished_path(cfg, file_id).unlink(missing_ok=True)
+        upload_path(store, file_id).unlink(missing_ok=True)
+        finished_path(store, file_id).unlink(missing_ok=True)
     return removed, _remove_strays(store, cfg)
 
 
@@ -419,7 +421,7 @@ def _remove_strays(store: Store, cfg: Config) -> int:
     between has its record seen. Its age would keep it safe anyway."""
     old = time.time() - STRAY_AGE_SECONDS
     candidates: list[Path] = []
-    for directory in (cfg.files.uploads_dir, cfg.files.dir):
+    for directory in (store.uploads_dir, store.files_dir):
         if directory.is_dir():
             candidates += [path for path in directory.iterdir() if path.is_file() and not path.is_symlink() and path.stat().st_mtime < old]
     if not candidates:

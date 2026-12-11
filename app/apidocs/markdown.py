@@ -319,7 +319,7 @@ def who(op: dict[str, Any]) -> str:
     else:
         text = "API key only"
     role = op.get("x-required-role", "")
-    return text + {"admin": ", admins", "owner": ", the owner"}.get(role, ", anyone signed in")
+    return text + {"admin": ", admins", "instance_admin": ", instance admins and the owner", "owner": ", the owner"}.get(role, ", anyone signed in")
 
 
 def table(out: list[str], header: list[str], rows: list[list[str]]) -> None:

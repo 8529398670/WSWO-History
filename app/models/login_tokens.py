@@ -19,6 +19,7 @@ uses (read from used_at), so they keep meaning "once".
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 
@@ -26,9 +27,9 @@ from app.core import encryption
 from app.core.db import BUCKET_LOGIN_TOKENS, BUCKET_SESSIONS, BUCKET_USERS, Record, Store, Transaction
 from app.core.db import BUCKET_SIGN_IN_CHALLENGES
 from app.models import from_iso, to_iso, utc_now
-from app.models.sessions import split_credential
+from app.models.sessions import join_credential, split_credential
 from app.models.sign_in import SignIn, SignInRules, start_sign_in_tx
-from app.models.users import KIND_SERVICE, ServiceAccountError, User, may_act_on_id_tx
+from app.models.users import KIND_OWNER, KIND_SERVICE, ROLE_INSTANCE_ADMIN, OwnerRequiredError, OwnerSeatError, ServiceAccountError, User, may_act_on_id_tx
 
 LOGIN_LINK_MAX_USES = 1000
 LOGIN_LINK_MAX_DAYS = 365
@@ -260,12 +261,38 @@ def issue_login_link(store: Store, user_id: int, options: LinkOptions) -> tuple[
         record = tx.get(BUCKET_USERS, user_id)
         if record is None:
             raise UnknownUserError(user_id)
-        may_act_on_id_tx(tx, options.actor_id, user_id)
+        try:
+            may_act_on_id_tx(tx, options.actor_id, user_id)
+        except OwnerRequiredError:
+            if not control_portal_signs_in_tx(tx, options.actor_id, record):
+                raise
         if record.get("kind") == KIND_SERVICE:
             raise ServiceAccountError()
+        # The owner seat gets a login link only from the operator: the
+        # control screen's hand-off and the CLI (INST-21, INST-22). Not from
+        # itself, and not from anyone in the instance.
+        if record.get("kind") == KIND_OWNER and options.actor_id is not None:
+            raise OwnerSeatError()
         delete_pending_login_tokens(tx, user_id)
         tx.put(BUCKET_LOGIN_TOKENS, token_id, token.to_record())
-    return f"{token_id}.{secret}", token.info()
+    return join_credential(store, token_id, secret), token.info()
+
+
+def control_portal_signs_in_tx(tx: Transaction, actor_id: int | None, target: Record) -> bool:
+    """The one step the ladder (users.may_act_on_tx) allows besides its own
+    rules (portal contract instance_admin_sign_in, spec INST-26): the service
+    account a control key made inside this instance (made_by_control) may
+    issue a login link for one of its instance admins, so ProjectPortal can
+    open the app for a group's admin more than once. Nothing else: it does not
+    change, disable, revoke or delete an instance admin, and no other admin or
+    service account gets it."""
+    if actor_id is None or target.get("role") != ROLE_INSTANCE_ADMIN:
+        return False
+    record = tx.get(BUCKET_USERS, actor_id)
+    if record is None:
+        return False
+    actor = User.from_record(record)
+    return actor.is_service and bool(record.get("made_by_control")) and not actor.disabled
 
 
 def redeem_login_token(store: Store, credential: str, rules: SignInRules) -> SignIn | None:
@@ -287,16 +314,17 @@ def redeem_login_token(store: Store, credential: str, rules: SignInRules) -> Sig
 
     With two-factor sign-in on, the use is counted when the code is asked
     for, not when it is entered."""
-    parts = split_credential(credential)
+    parts = split_credential(store, credential)
     if parts is None:
         return None
     token_id, secret = parts
 
     record = store.get(BUCKET_LOGIN_TOKENS, token_id)
-    if record is None:
+    token = None if record is None else LoginToken.from_record(record)
+    if token is None or not token.usable():
+        dummy_compare(secret)
         return None
-    token = LoginToken.from_record(record)
-    if not token.usable() or not encryption.bcrypt_compare(token.secret_hash, secret):
+    if not encryption.bcrypt_compare(token.secret_hash, secret):
         return None
 
     with store.transaction() as tx:
@@ -413,3 +441,20 @@ def purge_expired_login_tokens(store: Store) -> int:
         )
 
     return store.delete_where(BUCKET_LOGIN_TOKENS, dead)
+
+
+# Compared against when there is no hash to compare with. It never matches
+# anything; only the time it takes matters.
+_dummy_hash = ""
+_dummy_lock = threading.Lock()
+
+
+def dummy_compare(value: str = "-") -> None:
+    """Spend one bcrypt comparison on nothing, so a sign-in refused before any
+    hash was found -- an unknown instance, an unknown link, an unknown name --
+    costs what one refused by a wrong secret costs (spec INST-15)."""
+    global _dummy_hash
+    with _dummy_lock:
+        if _dummy_hash == "":
+            _dummy_hash = encryption.bcrypt_hash(encryption.url_token(24))
+    encryption.bcrypt_compare(_dummy_hash, value)

@@ -33,7 +33,7 @@ from collections.abc import Callable
 from typing import Any
 from urllib.parse import urlsplit
 
-from app.core import encryption, jobs
+from app.core import encryption, instances, jobs
 from app.core.config import Config, WebhooksConfig
 from app.core.config_live import Holder
 from app.core.db import Store
@@ -181,7 +181,7 @@ def send(hook: models.Webhook, secret: str, delivery: models.Delivery, settings:
     return status, "" if 200 <= status <= 299 else f"status {status}"
 
 
-def _attempt(cfg: Config, hook: models.Webhook | None, delivery: models.Delivery) -> tuple[int, str, bool]:
+def _attempt(store: Store, cfg: Config, hook: models.Webhook | None, delivery: models.Delivery) -> tuple[int, str, bool]:
     """Decides whether a delivery can go at all, then sends it. The last value
     is False for a failure that waiting will not fix."""
     if hook is None or hook.deleted_at is not None or not hook.enabled:
@@ -190,7 +190,7 @@ def _attempt(cfg: Config, hook: models.Webhook | None, delivery: models.Delivery
     if refused:
         return 0, refused, False
     try:
-        secret = models.open_secret(hook, cfg.secret_key)
+        secret = models.open_secret(store, hook)
     except Exception:  # noqa: BLE001 -- whatever went wrong, it will not send
         return 0, "the signing secret could not be read", False
     status, failure = send(hook, secret, delivery, cfg.webhooks)
@@ -201,17 +201,22 @@ class Dispatcher:
     """The outbox's two ends. emit is synchronous and writes to the database,
     so a handler calls it from its worker thread (a plain-function @route
     handler runs in one), or through await run(...), like any other model
-    call. It works from any thread."""
+    call. It works from any thread.
 
-    def __init__(self, store: Store, settings: Holder) -> None:
-        self.store = store
+    Every database may hold webhooks: control.db for the container's own
+    events (a job failing), and each instance for its own. An event goes only
+    to the endpoints of the database it happened in, the one the caller
+    passes."""
+
+    def __init__(self, manager: instances.Manager, settings: Holder) -> None:
+        self.instances = manager
         self.settings = settings
         # Set by main: the registry to nudge, and the loop it lives on while
         # the server runs. Without them events wait for the next tick.
         self.registry: jobs.Registry | None = None
         self.loop: asyncio.AbstractEventLoop | None = None
 
-    def emit(self, event: str, data: dict[str, Any] | None, actor: dict[str, Any] | None = None) -> None:
+    def emit(self, store: Store, event: str, data: dict[str, Any] | None, actor: dict[str, Any] | None = None) -> None:
         """Queue an event for every endpoint that wants it. data is ids and
         names only: it leaves the server. actor is who did it
         (routes.logs.webhook_actor), sent as "actor". A failure here is
@@ -220,20 +225,20 @@ class Dispatcher:
         if not self.settings.get().webhooks.enabled:
             return
         try:
-            queued = models.enqueue_event(self.store, event, data, actor)
+            queued = models.enqueue_event(store, event, data, actor)
         except Exception as error:  # noqa: BLE001 -- see above
             print(f"[webhooks] could not queue {event}: {error!r}", flush=True)
             return
         if queued:
             self.nudge()
 
-    def send_test(self, hook: models.Webhook) -> None:
-        models.enqueue_test(self.store, hook)
+    def send_test(self, store: Store, hook: models.Webhook) -> None:
+        models.enqueue_test(store, hook)
         self.nudge()
 
-    def resend(self, webhook_id: str, delivery_id: str) -> bool:
+    def resend(self, store: Store, webhook_id: str, delivery_id: str) -> bool:
         """Queue a failed delivery again. See models.resend_delivery."""
-        sent = models.resend_delivery(self.store, webhook_id, delivery_id)
+        sent = models.resend_delivery(store, webhook_id, delivery_id)
         if sent:
             self.nudge()
         return sent
@@ -258,22 +263,40 @@ class Dispatcher:
     def run(self) -> tuple[str, str]:
         """The job: send what is due and write down how each went. Only
         trouble with the database fails the run. A receiver being down is what
-        the retries are for, and shows on the delivery."""
+        the retries are for, and shows on the delivery.
+
+        It runs once for control.db and once per active instance (spec
+        INST-9): one database's trouble is reported and the others still
+        send."""
         cfg = self.settings.get()
         if not cfg.webhooks.enabled:
             return "switched off", ""
-        due = models.due_deliveries(self.store, utc_now(), SENDS_PER_RUN)
-        if not due:
+        counts = [0, 0]
+
+        def visit(_scope: str, store: Store) -> None:
+            sent, failed = _send_due(store, cfg)
+            counts[0] += sent
+            counts[1] += failed
+
+        failures = self.instances.each_scope(visit)
+        error = "; ".join(f"{scope}: {failures[scope]}" for scope in sorted(failures))
+        if counts == [0, 0] and not error:
             return "nothing to send", ""
-        hooks: dict[str, models.Webhook | None] = {}
-        sent = failed = 0
-        for delivery in due:
-            if delivery.webhook_id not in hooks:
-                hooks[delivery.webhook_id] = models.get_webhook(self.store, delivery.webhook_id)
-            status, failure, retry = _attempt(cfg, hooks[delivery.webhook_id], delivery)
-            if failure:
-                failed += 1
-            else:
-                sent += 1
-            models.record_attempt(self.store, delivery.id, status, failure, retry)
-        return f"sent {sent}, failed {failed}", ""
+        return f"sent {counts[0]}, failed {counts[1]}", error
+
+
+def _send_due(store: Store, cfg: Config) -> tuple[int, int]:
+    """Send one database's due deliveries: (sent, failed)."""
+    due = models.due_deliveries(store, utc_now(), SENDS_PER_RUN)
+    hooks: dict[str, models.Webhook | None] = {}
+    sent = failed = 0
+    for delivery in due:
+        if delivery.webhook_id not in hooks:
+            hooks[delivery.webhook_id] = models.get_webhook(store, delivery.webhook_id)
+        status, failure, retry = _attempt(store, cfg, hooks[delivery.webhook_id], delivery)
+        if failure:
+            failed += 1
+        else:
+            sent += 1
+        models.record_attempt(store, delivery.id, status, failure, retry)
+    return sent, failed

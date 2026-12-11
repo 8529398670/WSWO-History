@@ -4,9 +4,11 @@ The cookie never carries the user id or the role -- only an opaque reference
 -- so revoking access is a matter of deleting this record, with no token
 denylist to maintain.
 
-The credential is shaped "<id>.<secret>": the id is the record key, so lookup
-is a single fetch, and only the secret's hash is stored. A stolen database
-therefore contains nothing that can be replayed as a cookie.
+The credential is shaped "<scope>.<id>.<secret>" (spec INST-12): the scope
+names the database it lives in, the id is the record key, so lookup is a
+single fetch, and only the secret's hash is stored. A stolen database
+therefore contains nothing that can be replayed as a cookie. A credential
+from before instances has no scope, "<id>.<secret>" (INST-16).
 """
 from __future__ import annotations
 
@@ -93,18 +95,64 @@ class Session:
         )
 
 
-def split_credential(raw: str) -> tuple[str, str] | None:
-    """Split "<id>.<secret>" into (id, secret), or None for anything else.
-    Shared by sessions, login tokens, and API keys, which all use the shape."""
+# Compared against when a sha256 credential names no record, so a lookup
+# that finds nothing costs what one with a wrong secret costs (spec INST-15).
+DUMMY_SHA256 = "0" * 64
+
+
+def split_credential(store: Store, raw: object) -> tuple[str, str] | None:
+    """Take a credential apart for a lookup in store, as (id, secret), and
+    refuse one that was not issued for it (INST-12, INST-16): None.
+
+    - three parts, "<scope>.<id>.<secret>": the scope must be store's own;
+    - two parts, "<id>.<secret>", from before instances: only where store
+      still takes them (Store.legacy).
+
+    This is the second wall between instances. The first is that a request
+    only ever holds its own instance's database; this one means a credential
+    from instance A presented to instance B's database fails even if the
+    wrong database were bound. Shared by sessions, login tokens, invite links,
+    sign-in challenges and API keys, which all use the shape."""
     if not isinstance(raw, str):
         return None
-    record_id, dot, secret = raw.partition(".")
-    if not dot or not record_id or not secret:
+    parts = raw.split(".")
+    if len(parts) == 3 and store.scope != "" and parts[0] == store.scope:
+        record_id, secret = parts[1], parts[2]
+    elif len(parts) == 2 and store.legacy:
+        record_id, secret = parts
+    else:
+        return None
+    if not record_id or not secret:
         return None
     return record_id, secret
 
 
-def new_session(user_id: int, ttl_seconds: int) -> tuple[str, str, Session]:
+def split_any_scope(raw: object) -> tuple[str, str] | None:
+    """split_credential without the scope check, for reading the id out of a
+    credential this server already resolved (the caller's own session). It
+    never decides who someone is."""
+    if not isinstance(raw, str):
+        return None
+    parts = raw.split(".")
+    if len(parts) == 3:
+        record_id, secret = parts[1], parts[2]
+    elif len(parts) == 2:
+        record_id, secret = parts
+    else:
+        return None
+    if not record_id or not secret:
+        return None
+    return record_id, secret
+
+
+def join_credential(store: Store, record_id: str, secret: str) -> str:
+    """The one place a credential is spelled: scoped when the database has a
+    scope, the two-part shape when it has none."""
+    credential = f"{record_id}.{secret}"
+    return f"{store.scope}.{credential}" if store.scope else credential
+
+
+def new_session(store: Store, user_id: int, ttl_seconds: int) -> tuple[str, str, Session]:
     """Returns (session_id, credential, session) without storing anything.
     Its callers -- sign_in.start_sign_in_tx, sign_in.finish_challenge,
     join_invite_link -- store the session in the same transaction that
@@ -121,7 +169,7 @@ def new_session(user_id: int, ttl_seconds: int) -> tuple[str, str, Session]:
         created_at=now,
         expires_at=now + timedelta(seconds=ttl_seconds),
     )
-    return session_id, f"{session_id}.{secret}", session
+    return session_id, join_credential(store, session_id, secret), session
 
 
 def load_session(store: Store, credential: str) -> tuple[Session, User] | None:
@@ -129,13 +177,15 @@ def load_session(store: Store, credential: str) -> tuple[Session, User] | None:
     id, bad secret, expired, or belonging to a disabled user. Callers only
     ever ask "am I logged in", and folding every failure into the same answer
     avoids leaking which check failed."""
-    parts = split_credential(credential)
+    parts = split_credential(store, credential)
     if parts is None:
         return None
     session_id, secret = parts
 
     record = store.get(BUCKET_SESSIONS, session_id)
     if record is None:
+        # The same hash work as a wrong secret (spec INST-15).
+        encryption.constant_time_equal(DUMMY_SHA256, encryption.sha256_hex(secret))
         return None
     session = Session.from_record(record)
     session.id = session_id
@@ -282,7 +332,7 @@ def revoke_other_sessions(store: Store, user_id: int, keep_id: str) -> int:
 
 
 def destroy_session(store: Store, credential: str) -> None:
-    parts = split_credential(credential)
+    parts = split_credential(store, credential)
     if parts is not None:
         store.delete(BUCKET_SESSIONS, parts[0])
 

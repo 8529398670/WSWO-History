@@ -37,8 +37,13 @@ class EditUsersTest(RoutesTestCase):
 
     def test_only_the_owner_renames_an_admin(self) -> None:
         self.assertEqual(self.post(self.admin_cookie, self.user.id, "rename", display_name="fine")[0], 200)
-        self.assertEqual(self.post(self.admin_cookie, self.owner.id, "rename", display_name="x")[0], 403)
-        self.assertEqual(self.post(self.admin_cookie, self.admin.id, "rename", display_name="x")[0], 403)
+        third = users.create_user(self.store, "Third", users.ROLE_ADMIN)
+        status, reply = self.post(self.admin_cookie, self.owner.id, "rename", display_name="x")
+        self.assertEqual((status, reply.get("code")), (403, "owner_protected"), reply)
+        status, reply = self.post(self.admin_cookie, third.id, "rename", display_name="x")
+        self.assertEqual((status, reply.get("code")), (403, "owner_required"), reply)
+        # Their own name is theirs, as on the Account screen.
+        self.assertEqual(self.post(self.admin_cookie, self.admin.id, "rename", display_name="Me")[0], 200)
         self.assertEqual(self.post(self.owner_cookie, self.admin.id, "rename", display_name="Sam")[0], 200)
 
     def test_becoming_an_admin_ends_what_was_open(self) -> None:

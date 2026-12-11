@@ -12,6 +12,7 @@ rather than being silently signed in as whoever the link belongs to.
 """
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from typing import Annotated, Any
 
 from msgspec import Meta
@@ -21,10 +22,12 @@ from starlette.responses import Response
 from app.apidocs import PUBLIC, Reply, one_of, route
 from app.apidocs import Request as RequestType
 from app.apidocs.route import reply_response
+from app.core import instances
 from app.core.config import Config
 from app.core.logs import KIND_AUTH, LEVEL_INFO, LEVEL_WARN, anonymous
 from app.core.middleware import client_ip, trusted_for
-from app.core.security import Guard, set_session_cookie
+from app.core.security import Guard, bind, manager_from, note_legacy, set_hint, set_session_cookie
+from app.core.static_files import StaticServer
 from app.models import login_tokens, users
 from app.models import sessions
 from app.models.sign_in import SignIn, SignInRules
@@ -115,7 +118,7 @@ async def _remember_client(request: Request, credential: str) -> None:
     """Best effort: the person is signed in by now, and a sign-in is not worth
     failing over what the Account screen will show about it."""
     cfg = get_config(request)
-    parts = sessions.split_credential(credential)
+    parts = sessions.split_any_scope(credential)
     if parts is None:
         return
     ip = client_ip(request.scope, cfg, trusted_for(cfg))
@@ -141,17 +144,41 @@ async def redeem_login_link(request: Request, body: RedeemLoginLink) -> SIGN_IN:
     outright."""
     credential = body.credential.strip().strip("/")
 
-    store, cfg = get_store(request), get_config(request)
-    # Expired, already spent, never existed, wrong secret, or a disabled
-    # account all get the same answer. Telling them apart would let someone
-    # probe which links are real.
-    signed = await run(login_tokens.redeem_login_token, store, credential, sign_in_rules(cfg)) if credential else None
+    cfg = get_config(request)
+    # The link names its instance (spec INST-14). One that names none that is
+    # live gets the same answer as a wrong secret, after the same bcrypt
+    # (INST-15). Expired, already spent, never existed, wrong secret, or a
+    # disabled account all get the same answer too. Telling them apart would
+    # let someone probe which links are real.
+    signed = None
+    if credential:
+        try:
+            store = await run(bind, request, credential)
+        except instances.InstanceError:
+            await run(login_tokens.dummy_compare)
+        else:
+            signed = await run(login_tokens.redeem_login_token, store, credential, sign_in_rules(cfg))
     if signed is None:
         audit_as(request, anonymous(), KIND_AUTH, LEVEL_WARN, "login link refused")
         return bad_request("invalid login link")
+    await run(note_legacy, manager_from(request), "link", credential)
     name, detail = await run(issuer, store, signed.issued_by)
     message = f"signed in with a link issued by {name}" if name else "signed in with a login link"
     if signed.challenge:
         message = "login link accepted, waiting for a code"
     audit_as(request, await run(user_actor, store, signed.user_id, "session"), KIND_AUTH, LEVEL_INFO, message, detail)
     return await sign_in_response(request, signed, SignedIn(ok=True), 200)
+
+
+def instance_sign_in_page(static_server: StaticServer) -> Callable[[Request], Awaitable[Response]]:
+    """/i/{scope}: an instance's sign-in address, the ordinary sign-in page
+    with the password form set to that scope (spec INST-18). It answers the
+    same whether or not the scope exists, so the address says nothing about
+    which instances there are."""
+
+    async def show(request: Request) -> Response:
+        response = await static_server.serve_login_page(request)
+        set_hint(response, get_config(request), request.path_params.get("scope", ""))
+        return response
+
+    return show

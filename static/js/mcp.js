@@ -37,7 +37,7 @@ const Mcp = {
       }
     }
     Dom.text( Dom.get( "mcp-endpoint" ) , this.endpoint() );
-    Dom.show( Dom.get( "mcp-key-role-field" ) , me.role === "admin" );
+    Dom.show( Dom.get( "mcp-key-role-field" ) , App.isAdmin( me ) );
     Dom.get( "mcp-endpoint-copy" ).addEventListener( "click" , () => Dom.copy( Dom.get( "mcp-endpoint" ) ) );
     Dom.get( "mcp-snippet-copy" ).addEventListener( "click" , () => Dom.copy( Dom.get( "mcp-snippet" ) ) );
     Dom.get( "mcp-key-forget" ).addEventListener( "click" , () => this.forget() );
@@ -110,7 +110,7 @@ const Mcp = {
   async onCreate( event ) {
     event.preventDefault();
     const name = Dom.get( "mcp-key-name" ).value.trim();
-    const role = this.me.role === "admin" ? Dom.get( "mcp-key-role" ).value : "user";
+    const role = App.isAdmin( this.me ) ? Dom.get( "mcp-key-role" ).value : "user";
     // Blank is the configured default and 0 is never, as on the API keys card.
     const rawDays = Dom.get( "mcp-key-days" ).value.trim();
     const expiresInDays = rawDays === "" ? null : Number( rawDays );

@@ -49,29 +49,33 @@ class KeyLineage(RoutesTestCase):
         self.assertEqual(status, 200, reply)
         return client
 
-    def allow_sign_in(self, key_id: str) -> None:
-        status, reply = self.send(self.owner_cookie, f"/api/keys/{key_id}/sign-in", may_sign_in=True)
+    def allow_sign_in(self, key_id: str, cookie: str = "") -> None:
+        status, reply = self.send(cookie or self.owner_cookie, f"/api/keys/{key_id}/sign-in", may_sign_in=True)
         self.assertEqual(status, 200, reply)
 
     def test_a_key_cannot_reissue_its_own_login_link(self) -> None:
         """H1: reissue-login pointed at your own account was a way round
         may_sign_in and its once-and-15-minutes cap."""
-        key, stored = api_keys.issue_api_key(self.store, self.owner.id, "script", users.ROLE_ADMIN, 0)
-        own = f"/api/admin/users/{self.owner.id}/reissue-login"
+        key, stored = api_keys.issue_api_key(self.store, self.admin.id, "script", users.ROLE_ADMIN, 0)
+        own = f"/api/admin/users/{self.admin.id}/reissue-login"
         forever = {"max_uses": 0, "expires_in_minutes": 0}
         status, reply = self.call("POST", own, key=key, body=forever)
         self.assertEqual(status, 403, f"a key without sign-in links reissued its own: {reply}")
 
         # Allowed to sign in, it gets what /api/account/login-link gives a key.
-        self.allow_sign_in(stored.id)
+        self.allow_sign_in(stored.id, self.admin_cookie)
         status, reply = self.call("POST", own, key=key, body=forever)
         self.assertEqual(status, 200, reply)
         self.assertEqual(reply["max_uses"], 1)
         self.assertLessEqual(reply["expires_in_seconds"], 15 * 60)
 
         # A browser session reissuing its own (the Users screen) is unchanged.
-        status, reply = self.send(self.owner_cookie, own, **forever)
+        status, reply = self.send(self.admin_cookie, own, **forever)
         self.assertEqual((status, reply.get("unlimited")), (200, True), reply)
+
+        # The seat has no login link of its own to reissue.
+        status, reply = self.send(self.owner_cookie, f"/api/admin/users/{self.owner.id}/reissue-login", **forever)
+        self.assertEqual((status, reply.get("code")), (409, "owner_seat"), reply)
 
     def test_a_key_born_session_leaves_nothing_behind(self) -> None:
         """H2: a session a key opened made keys, links and credentials that

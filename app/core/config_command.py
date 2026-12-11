@@ -257,7 +257,7 @@ def command_shell(args: argparse.Namespace) -> None:
             ("project_dir", str(paths.project_dir)),
             ("app_dir", str(paths.app_dir)),
             ("database", str(paths.database_path)),
-            ("database_exists", _flag(paths.database_path.is_file())),
+            ("database_exists", _flag(config.find_data(paths.app_dir, paths.database_path) is not None)),
             ("static_dir", paths.static_dir),
             ("static_on_disk", _flag(bool(paths.static_dir) and Path(paths.static_dir).is_dir())),
             ("language_file", paths.language_file),

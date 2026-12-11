@@ -716,6 +716,50 @@
             </div>
           </section>
 
+          <!-- ProjectPortal's own account (portal.js): the owner's only. On the
+               Account screen, not the all-keys view, so the owner reaches it in
+               control too, where the admin screens are hidden. -->
+          <section class="card" id="portal-card" hidden>
+            <div class="card-body">
+              <h3 class="card-title"><i class="bi bi-plug me-2" aria-hidden="true"></i><span data-i18n="portal.heading"></span></h3>
+              <p class="text-body-secondary" data-i18n="portal.description"></p>
+              <form id="portal-connect-form" class="row g-3 align-items-end" autocomplete="off">
+                <div class="col-12 col-md">
+                  <label for="portal-name" class="form-label" data-i18n="portal.name_label"></label>
+                  <input id="portal-name" class="form-control" name="name" maxlength="80" value="ProjectPortal" required />
+                </div>
+                <div class="col-12 col-md-3">
+                  <label for="portal-days" class="form-label" data-i18n="portal.days_label"></label>
+                  <input id="portal-days" class="form-control" name="days" type="number" min="1" max="365" value="365" inputmode="numeric" required />
+                </div>
+                <div class="col-12 col-md-auto">
+                  <button type="submit" class="btn btn-primary w-100"><i class="bi bi-link-45deg me-1" aria-hidden="true"></i><span data-i18n="portal.connect_button"></span></button>
+                </div>
+                <div class="col-12">
+                  <div class="form-check form-switch">
+                    <input id="portal-owner-sign-in" class="form-check-input" type="checkbox" role="switch" checked aria-describedby="portal-owner-sign-in-help" />
+                    <label for="portal-owner-sign-in" class="form-check-label" data-i18n="portal.owner_sign_in_label"></label>
+                  </div>
+                  <div id="portal-owner-sign-in-help" class="form-text" data-i18n="portal.owner_sign_in_help"></div>
+                </div>
+              </form>
+
+              <div id="portal-key-box" class="alert alert-info alert-dismissible mt-3 mb-0" hidden>
+                <button type="button" class="btn-close" data-box-close="portal-name" data-i18n-attr="aria-label:nav.close"></button>
+                <p class="mb-2" data-i18n="api_keys.secret_notice"></p>
+                <div class="link-box">
+                  <code id="portal-key-value"></code>
+                  <button id="copy-portal-key-button" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="api_keys.copy_button"></button>
+                </div>
+                <p class="mt-2 mb-0" data-i18n="portal.paste_hint"></p>
+              </div>
+
+              <h4 class="h6 mt-4" data-i18n="portal.status_heading"></h4>
+              <ul id="portal-status" class="list-group mb-3"></ul>
+              <button id="portal-disconnect-button" type="button" class="btn btn-outline-danger" hidden><i class="bi bi-plug-fill me-1" aria-hidden="true"></i><span data-i18n="portal.disconnect_button"></span></button>
+            </div>
+          </section>
+
           <!--
             MCP: the API keys again, set up for an agent. Pick the client, make
             a key, and the setup to paste comes back with the key already in
@@ -1166,48 +1210,6 @@
         <section class="view" data-view="all-keys" data-path="/admin/api-keys" id="admin-keys-panel" hidden>
           <h2 class="view-title" data-i18n="admin_keys.heading"></h2>
           <p class="view-description" data-i18n="admin_keys.description"></p>
-
-          <!-- ProjectPortal's own account (portal.js): the owner's only. -->
-          <section class="card" id="portal-card" hidden>
-            <div class="card-body">
-              <h3 class="card-title"><i class="bi bi-plug me-2" aria-hidden="true"></i><span data-i18n="portal.heading"></span></h3>
-              <p class="text-body-secondary" data-i18n="portal.description"></p>
-              <form id="portal-connect-form" class="row g-3 align-items-end" autocomplete="off">
-                <div class="col-12 col-md">
-                  <label for="portal-name" class="form-label" data-i18n="portal.name_label"></label>
-                  <input id="portal-name" class="form-control" name="name" maxlength="80" value="ProjectPortal" required />
-                </div>
-                <div class="col-12 col-md-3">
-                  <label for="portal-days" class="form-label" data-i18n="portal.days_label"></label>
-                  <input id="portal-days" class="form-control" name="days" type="number" min="1" max="365" value="365" inputmode="numeric" required />
-                </div>
-                <div class="col-12 col-md-auto">
-                  <button type="submit" class="btn btn-primary w-100"><i class="bi bi-link-45deg me-1" aria-hidden="true"></i><span data-i18n="portal.connect_button"></span></button>
-                </div>
-                <div class="col-12">
-                  <div class="form-check form-switch">
-                    <input id="portal-owner-sign-in" class="form-check-input" type="checkbox" role="switch" checked aria-describedby="portal-owner-sign-in-help" />
-                    <label for="portal-owner-sign-in" class="form-check-label" data-i18n="portal.owner_sign_in_label"></label>
-                  </div>
-                  <div id="portal-owner-sign-in-help" class="form-text" data-i18n="portal.owner_sign_in_help"></div>
-                </div>
-              </form>
-
-              <div id="portal-key-box" class="alert alert-info alert-dismissible mt-3 mb-0" hidden>
-                <button type="button" class="btn-close" data-box-close="portal-name" data-i18n-attr="aria-label:nav.close"></button>
-                <p class="mb-2" data-i18n="api_keys.secret_notice"></p>
-                <div class="link-box">
-                  <code id="portal-key-value"></code>
-                  <button id="copy-portal-key-button" type="button" class="btn btn-sm btn-outline-secondary" data-i18n="api_keys.copy_button"></button>
-                </div>
-                <p class="mt-2 mb-0" data-i18n="portal.paste_hint"></p>
-              </div>
-
-              <h4 class="h6 mt-4" data-i18n="portal.status_heading"></h4>
-              <ul id="portal-status" class="list-group mb-3"></ul>
-              <button id="portal-disconnect-button" type="button" class="btn btn-outline-danger" hidden><i class="bi bi-plug-fill me-1" aria-hidden="true"></i><span data-i18n="portal.disconnect_button"></span></button>
-            </div>
-          </section>
 
           <!-- A key that acts as someone else. keys.js fills the picker with
                only the accounts the server would allow. -->

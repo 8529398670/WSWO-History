@@ -1,4 +1,4 @@
-// The owner's ProjectPortal card, on the API keys screen (portal contract
+// The owner's ProjectPortal card, on the Account screen (portal contract
 // v3). ProjectPortal works through a service account of its own, never the
 // owner's key: Connect makes that account (when there is none by the name
 // given) and one admin key for it that may make keys and never sign-in links

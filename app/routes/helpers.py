@@ -83,6 +83,14 @@ def get_config(request: Request) -> Config:
     return request.app.state.settings.get()
 
 
+def two_factor_off_hint(request: Request) -> str:
+    """Finish a two_factor_needed refusal when the server has two-factor
+    switched off, since the owner cannot turn it on until it is."""
+    if get_config(request).two_factor_enabled:
+        return ""
+    return "; two-factor sign-in is off on this server, so switch two_factor on in Settings first"
+
+
 def field_of(row: Any, name: str) -> Any:
     """A row's field: a dict's key or a Struct's attribute."""
     return row.get(name) if isinstance(row, dict) else getattr(row, name, None)

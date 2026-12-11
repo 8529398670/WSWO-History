@@ -99,6 +99,16 @@ class SecretTest(unittest.TestCase):
         self.assertTrue(state.created)
         self.assertEqual(len(state.key), 64)
 
+    def test_control_db_alone_stops_a_new_key(self) -> None:
+        path = self.dir / "config.yaml"
+        path.write_text(config.new_file_content(), encoding="utf-8")
+        file = config.read_file(path)
+        # After instances there is no top-level app.db, only control.db.
+        (self.dir / config.CONTROL_FILE_NAME).write_bytes(b"x")
+        with self.assertRaisesRegex(ConfigError, "Restore secret.key"):
+            config_secret.resolve_secret(file, path, self.dir / "app.db")
+        self.assertFalse((self.dir / config.SECRET_FILE_NAME).exists())
+
     def test_defaults_carry_no_secret(self) -> None:
         self.assertNotIn("secret_key:", config.new_file_content())
         self.assertNotIn("secret_key:", config.example_file_content())

@@ -39,6 +39,7 @@ from app.models import portal
 from app.routes.api_keys import NewAPIKey, api_key_row
 from app.routes.admin import LoginLinkReply, OkReply, UserRow, link_reply, user_rows
 from app.routes.helpers import DateTime, Refused, get_config, refuse_key_born, service_account_refusal
+from app.routes.helpers import two_factor_off_hint
 from app.routes.logs import audit
 
 log = logging.getLogger(__name__)
@@ -179,7 +180,7 @@ def create_instance(request: Request, body: CreateInstance) -> CreatedInstanceRe
         raise Refused(400, "admin_name must be 1-80 characters")
     manager = manager_from(request)
     if get_config(request).instances.owner_two_factor_required and len(manager.list()) > 0 and not control_owner_two_factor_on(request):
-        raise Refused(403, "turn two-factor sign-in on for your account before making a second instance", code=CODE_TWO_FACTOR_NEEDED)
+        raise Refused(403, "turn two-factor sign-in on for your account before making a second instance" + two_factor_off_hint(request), code=CODE_TWO_FACTOR_NEEDED)
     try:
         instance = manager.create(body.name)
     except instances.BadName as refusal:

@@ -276,8 +276,8 @@ def resolve_secret(file: config.File, config_path: Path, database_path: Path) ->
       config.yaml must match it (an interrupted migration) and is removed; a
       different one stops everything.
     - server.secret_key and no secret.key: an older config.yaml. Move it.
-    - neither: a fresh install gets a new key. One with a database does not
-      -- a new key cannot read it, so the old one has to come back.
+    - neither: a fresh install gets a new key. One with data (control.db,
+      instances/ or the older app.db) does not -- a new key cannot read it, so the old one has to come back.
 
     Inside the container nothing is written: config/ belongs to the host, and
     docker/run.sh does the move there before it starts anything."""
@@ -311,9 +311,10 @@ def resolve_secret(file: config.File, config_path: Path, database_path: Path) ->
         return state
     if in_container():
         raise ConfigError(f"no secret key at {secret_path} -- docker/run.sh mounts the project's config/secret.key there")
-    if Path(database_path).is_file():
+    found = config.find_data(Path(database_path).parent, Path(database_path))
+    if found is not None:
         raise ConfigError(
-            f"no secret key at {secret_path}, and {database_path} exists.\n"
+            f"no secret key at {secret_path}, and {found} exists.\n"
             "  Restore secret.key from your backup -- a new key cannot read existing data."
         )
     state.key = generate_secret()

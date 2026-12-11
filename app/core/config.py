@@ -56,6 +56,10 @@ ROTATION_PENDING_MESSAGE = "a key rotation was cut short -- run docker/rotate-ke
 CONFIG_DIR_NAME = "config"
 CONFIG_FILE_NAME = "config.yaml"
 DATABASE_FILE_NAME = "app.db"
+# The layout since instances: control.db, and instances/<iid>/app.db beneath it.
+# DATABASE_FILE_NAME is the single top-level file from before.
+CONTROL_FILE_NAME = "control.db"
+INSTANCES_DIR_NAME = "instances"
 STORAGE_DIR_NAME = "storage"
 # Inside storage, so backups carry finished files.
 FILES_DIR_NAME = "files"
@@ -1262,6 +1266,22 @@ class Paths:
     database_path: Path
     static_dir: str
     language_file: str
+
+
+def find_data(app_dir: Path, database_path: Path) -> Path | None:
+    """What in app_dir a new secret key could not read, or None: the legacy
+    top-level database, control.db, or the instances/ directory when it has
+    an entry."""
+    app_dir = Path(app_dir)
+    if Path(database_path).is_file():
+        return Path(database_path)
+    control = app_dir / CONTROL_FILE_NAME
+    if control.is_file():
+        return control
+    instances = app_dir / INSTANCES_DIR_NAME
+    if instances.is_dir() and any(instances.iterdir()):
+        return instances
+    return None
 
 
 def resolve_paths(file: File, config_path: Path) -> Paths:

@@ -255,7 +255,7 @@ def _add_storage(archive: tarfile.TarFile, root: Path, prefix: str = STORAGE_NAM
             member = (Path(prefix) / relative / name).as_posix()
             try:
                 if name.endswith(".db"):
-                    _add_sqlite(archive, member, source)
+                    _add_sqlite(archive, member, source, root.parent)
                 else:
                     _add_file(archive, member, source)
             except FileNotFoundError:
@@ -268,8 +268,11 @@ def _add_storage(archive: tarfile.TarFile, root: Path, prefix: str = STORAGE_NAM
 SQLITE_SIDE_FILES = (".db-wal", ".db-shm", ".db-journal")
 
 
-def _add_sqlite(archive: tarfile.TarFile, name: str, source: Path) -> None:
-    with tempfile.TemporaryDirectory() as scratch:
+def _add_sqlite(archive: tarfile.TarFile, name: str, source: Path, scratch_dir: Path | None = None) -> None:
+    # The snapshot is made on the data disk (scratch_dir, outside the storage
+    # being walked): the container's /tmp is a small tmpfs the play history
+    # does not fit in.
+    with tempfile.TemporaryDirectory(prefix=".snapshot-", dir=scratch_dir) as scratch:
         copy = Path(scratch) / "snapshot.db"
         reader = sqlite3.connect(f"file:{source}?mode=ro", uri=True, timeout=15)
         try:

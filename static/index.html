@@ -637,6 +637,14 @@
               </form>
             </div>
           </section>
+          <!-- The owner inside an instance has no two-factor of its own: this
+               says where it is, on the owner's account on the Instances side. -->
+          <section class="card" id="two-factor-seat-panel" hidden>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="two_factor.heading"></h3>
+              <p class="text-body-secondary mb-0" data-i18n="two_factor.seat_note"></p>
+            </div>
+          </section>
 
           <!--
             API keys: the non-browser way in, for every signed-in user. The role

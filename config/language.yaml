@@ -441,6 +441,8 @@ two_factor:
   step_heading: "Enter your code"
   step_body: "This account has two-factor sign-in on. Enter the code from your authenticator app, or a recovery code."
   step_button: "Sign in"
+  # Shown on Account to the owner inside an instance, which has no two-factor of its own.
+  seat_note: "You are in this instance as its owner. Your two-factor sign-in is on your own account: choose Back to Instances, then Account."
 
 admin:
   empty: "No one to show."

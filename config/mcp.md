@@ -214,9 +214,11 @@ A link that shows the account to whoever opens it, read-only, with no sign-in: w
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `auto_open` | boolean | no |  | Open the view as soon as the link is visited, without the visitor pressing Open view. Needs max_uses 0 (unlimited). Default false. |
 | `expires_in_minutes` | integer or null | no | 0 to 525600 | 0 never expires. Default 10080 (7 days). |
 | `label` | string | no | at most 80 characters | What the link is for, shown in the list of links. At most 80 characters. |
 | `max_uses` | integer or null | no | 0 to 1000 | Visits the link allows: 1-1000, or 0 (the default) for unlimited. |
+| `show_banner` | boolean | no |  | Show the visitor a banner saying whose account this is, read-only, with a Stop viewing button. Default false: the view is read-only either way, with nothing saying so. |
 | `user_id` | integer | yes | at least 1 | The account's id, from GET /api/admin/users (admin_list_users over MCP). |
 
 ## admin_delete_invite_link

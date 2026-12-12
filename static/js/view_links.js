@@ -73,6 +73,8 @@ const ViewLinks = {
     if ( values.label ) body.label = values.label;
     if ( values.uses != null ) body.max_uses = values.uses;
     if ( values.expires !== "" ) body.expires_in_minutes = Number( values.expires );
+    if ( values.show_banner ) body.show_banner = true;
+    if ( values.auto_open ) body.auto_open = true;
     return body;
   },
 
@@ -83,6 +85,8 @@ const ViewLinks = {
       { name: "expires" , type: "select" , label: I18n.get( "view_links.expires_label" ) , value: "" ,
         options: this.EXPIRES.map( ( [ value , key ] ) => ( { value: value , label: I18n.get( "view_links." + key ) } ) ),
         help: I18n.get( "view_links.expires_help" ) },
+      { name: "show_banner" , type: "checkbox" , label: I18n.get( "view_links.show_banner_label" ) , value: false , help: I18n.get( "view_links.show_banner_help" ) },
+      { name: "auto_open" , type: "checkbox" , label: I18n.get( "view_links.auto_open_label" ) , value: false , help: I18n.get( "view_links.auto_open_help" ) },
     ];
   },
 
@@ -94,6 +98,14 @@ const ViewLinks = {
   uses( link ) {
     const key = link.max_uses > 0 ? "view_links.uses_of" : "view_links.uses_no_limit";
     return I18n.get( key ).replace( "{used}" , String( link.uses ) ).replace( "{max}" , String( link.max_uses ) );
+  },
+
+  // Small notes beside the label for the link's two choices.
+  options( link ) {
+    const notes = [];
+    if ( link.show_banner ) notes.push( "view_links.option_banner" );
+    if ( link.auto_open ) notes.push( "view_links.option_auto_open" );
+    return notes.map( ( key ) => Dom.el( "span" , { class: "badge text-bg-light border ms-2 fw-normal" , text: I18n.get( key ) } ) );
   },
 
   status( link ) {
@@ -177,7 +189,10 @@ const ViewLinks = {
       } },
     } );
     return Dom.el( "tr" , { children: [
-      Dom.el( "td" , { children: [ Dom.el( "span" , { class: link.label ? "" : "text-body-secondary" , text: name } ) ] } ),
+      Dom.el( "td" , { children: [
+        Dom.el( "span" , { class: link.label ? "" : "text-body-secondary" , text: name } ),
+        ...this.options( link ),
+      ] } ),
       Dom.el( "td" , { class: "text-nowrap" , text: this.uses( link ) } ),
       Dom.el( "td" , { class: "text-nowrap" , text: this.expiry( link ) } ),
       Dom.el( "td" , { children: [ this.status( link ) ] } ),

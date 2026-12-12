@@ -345,7 +345,8 @@ login_links:
   my_cancel_confirm: "Stop your login link working? Devices already signed in stay signed in."
   my_cancelled_toast: "Your login link has stopped working."
 
-# What a view link opens (/view/...). Nothing is spent until the button is pressed.
+# What a view link opens (/view/...). Nothing is spent until the button is
+# pressed. A link made to open on its own skips this card.
 view_confirm:
   heading: "View an account"
   body: "This is a view link. It shows one account, read only, and nothing can be changed through it. It may work only a set number of times, so open it on the device you mean to use."
@@ -389,11 +390,17 @@ view_links:
   expires_1d: "In 1 day"
   expires_30d: "In 30 days"
   expires_never: "Never"
+  show_banner_label: "Show a viewing banner"
+  show_banner_help: "Tells the visitor whose account this is, that it is read only, and gives them a Stop viewing button. Off: nothing says it is a view, though it is still read only."
+  auto_open_label: "Open without a click"
+  auto_open_help: "The link opens the account straight away, with no Open view button to press. Needs Number of uses left empty (no limit)."
+  option_banner: "Banner"
+  option_auto_open: "Opens on its own"
   link_notice: "Open this to see the account, read only. It is shown only now, so copy it before closing."
   copy_button: "Copy"
   revoke_button: "Revoke"
   # Empty this string to stop asking for confirmation.
-  revoke_confirm: "Stop this view link working? People already viewing keep their view until it ends."
+  revoke_confirm: "Stop this view link working? Anyone viewing through it loses their view straight away."
   revoked_toast: "The view link has stopped working."
 
 # Mirrors on an admin's Users screen: one account's data kept copied into

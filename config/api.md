@@ -495,10 +495,12 @@ A link that shows your account to whoever opens it, read-only, with no sign-in. 
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `auto_open` | boolean | no |  | Open the view as soon as the link is visited, without the visitor pressing Open view. Needs max_uses 0 (unlimited). Default false. |
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
 | `expires_in_minutes` | integer or null | no | 0 to 525600 | 0 never expires. Default 10080 (7 days). |
 | `label` | string | no | at most 80 characters | What the link is for, shown in the list of links. At most 80 characters. |
 | `max_uses` | integer or null | no | 0 to 1000 | Visits the link allows: 1-1000, or 0 (the default) for unlimited. |
+| `show_banner` | boolean | no |  | Show the visitor a banner saying whose account this is, read-only, with a Stop viewing button. Default false: the view is read-only either way, with nothing saying so. |
 
 **Reply 200**: Success
 
@@ -775,17 +777,18 @@ Finish a sign-in with a code
 
 Open a view link
 
-Opens the account a view link shows, read-only, in this browser. Any session the browser held ends first. A view never asks for a two-factor code: it can change nothing.
+Opens the account a view link shows, read-only, in this browser. Any session the browser held ends first. A view never asks for a two-factor code: it can change nothing. With auto, a link made without auto_open answers 409 and spends nothing.
 
 |  |  |
 |---|---|
 | Who may call | anyone |
-| Errors | 400, 403, 429, 503 |
+| Errors | 400, 403, 409, 429, 503 |
 
 **Request body**
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `auto` | boolean | no |  |  |
 | `credential` | string | yes |  |  |
 
 **Reply 200**: Success
@@ -2645,10 +2648,12 @@ A link that shows the account to whoever opens it, read-only, with no sign-in: w
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `auto_open` | boolean | no |  | Open the view as soon as the link is visited, without the visitor pressing Open view. Needs max_uses 0 (unlimited). Default false. |
 | `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
 | `expires_in_minutes` | integer or null | no | 0 to 525600 | 0 never expires. Default 10080 (7 days). |
 | `label` | string | no | at most 80 characters | What the link is for, shown in the list of links. At most 80 characters. |
 | `max_uses` | integer or null | no | 0 to 1000 | Visits the link allows: 1-1000, or 0 (the default) for unlimited. |
+| `show_banner` | boolean | no |  | Show the visitor a banner saying whose account this is, read-only, with a Stop viewing button. Default false: the view is read-only either way, with nothing saying so. |
 
 **Reply 200**: Success
 
@@ -5321,6 +5326,7 @@ One of these:
 | `viewing` | object or null | no |  | Only for a browser opened through a view link: this account is being shown read-only to whoever holds the link. |
 | `viewing.label` | string | yes |  |  |
 | `viewing.link_id` | string | yes |  |  |
+| `viewing.show_banner` | boolean | yes |  |  |
 | `webhooks_enabled` | boolean | yes |  | webhooks.enabled: whether webhooks are sent. |
 
 ### MeKey
@@ -5620,6 +5626,7 @@ One of these:
 
 | Field | Type | Required | Limits | Description |
 |---|---|---|---|---|
+| `auto_open` | boolean | yes |  | Whether the view opens without the visitor pressing Open view. |
 | `created_at` | string (date-time) | yes |  |  |
 | `created_by` | integer | yes |  | Who made it: the account itself, or an admin. |
 | `expires_at` | string (date-time) or null | yes |  | null when it never expires. |
@@ -5629,6 +5636,7 @@ One of these:
 | `live` | boolean | yes |  | Whether it still opens the account: not revoked, expired or used up. |
 | `max_uses` | integer | yes |  | Visits it allows. 0 when unlimited. |
 | `revoked_at` | string (date-time) or null | yes |  |  |
+| `show_banner` | boolean | yes |  | Whether the visitor sees a banner saying this is a read-only view. |
 | `user_id` | integer | yes |  |  |
 | `uses` | integer | yes |  | Visits so far. |
 

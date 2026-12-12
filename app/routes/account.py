@@ -60,7 +60,10 @@ class MeViewing(Reply):
     """The view link a session came through."""
 
     link_id: str
+    # Sent only when the link shows its banner (AUTH-77): the label is the link maker's
+    # note, not the visitor's.
     label: str
+    show_banner: bool
 
 
 class Me(Reply, kw_only=True):
@@ -200,7 +203,8 @@ def me(request: Request) -> Me:
     if actor.viewing:
         reply.login_link = None
         viewed = view_links.get_view_link(store, actor.session.view_link_id)
-        reply.viewing = MeViewing(link_id=actor.session.view_link_id, label=viewed.label if viewed is not None else "")
+        banner = viewed is not None and viewed.show_banner
+        reply.viewing = MeViewing(link_id=actor.session.view_link_id, label=viewed.label if banner else "", show_banner=banner)
     # The instance's name is the owner's label for it: only the owner sees it
     # (spec INST-31).
     instance = instance_of(request)

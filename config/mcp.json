@@ -404,6 +404,10 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "auto_open": {
+            "description": "Open the view as soon as the link is visited, without the visitor pressing Open view. Needs max_uses 0 (unlimited). Default false.",
+            "type": "boolean"
+          },
           "expires_in_minutes": {
             "description": "0 never expires. Default 10080 (7 days).",
             "maximum": 525600,
@@ -426,6 +430,10 @@
               "integer",
               "null"
             ]
+          },
+          "show_banner": {
+            "description": "Show the visitor a banner saying whose account this is, read-only, with a Stop viewing button. Default false: the view is read-only either way, with nothing saying so.",
+            "type": "boolean"
           },
           "user_id": {
             "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",

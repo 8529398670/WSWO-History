@@ -1,7 +1,7 @@
 # Written by the skill that scaffolded this app; `webserver-upgrade` reads and
 # updates it. Commit it: it is how an update knows where this app started.
 skill: python-webserver
-commit: f2093264103f38f71dba8a5a6ddea6e5e6f667f3
+commit: 6b195963d0a89d266879e2f7d7e7d404067209e9
 project_name: "WSWO-History"
 slug: wswo-history
 port: 23085

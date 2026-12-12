@@ -14,6 +14,12 @@ each time (view_link_session_dead).
 Unlike a login link, an account may hold many view links at once, each with a
 label, so one can be revoked without the others. The secret is random, so it
 is stored as a sha256 (AUTH-3): redeeming costs one lookup, not a bcrypt.
+
+Two choices per link (AUTH-77, AUTH-78): show_banner, whether the page says it
+is a view (off by default: the view is read-only either way), and auto_open,
+whether the page opens the view without the visitor pressing a button.
+auto_open needs unlimited uses: the button exists so a link preview cannot
+spend a visit, and a link with no limit has none to spend.
 """
 from __future__ import annotations
 
@@ -54,6 +60,21 @@ class BadViewLinkError(ValueError):
         super().__init__(BAD_VIEW_LINK)
 
 
+class AutoOpenNeedsUnlimitedError(ValueError):
+    """auto_open on a link with a use limit."""
+
+    def __init__(self) -> None:
+        super().__init__("auto_open needs unlimited uses: max_uses 0")
+
+
+class ViewLinkNeedsConfirmError(Exception):
+    """An automatic open of a link that does not allow one. Nothing is spent;
+    the page asks the visitor instead."""
+
+    def __init__(self) -> None:
+        super().__init__("this view link opens only when the visitor confirms")
+
+
 class ViewLinkNotFoundError(LookupError):
     def __init__(self) -> None:
         super().__init__("view link not found")
@@ -75,6 +96,8 @@ class ViewLink:
     max_uses: int
     created_by: int
     created_at: datetime
+    show_banner: bool = False
+    auto_open: bool = False
     # None: never expires.
     expires_at: datetime | None = None
     uses: int = 0
@@ -105,6 +128,8 @@ class ViewLink:
             "label": self.label,
             "max_uses": self.max_uses,
             "uses": self.uses,
+            "show_banner": self.show_banner,
+            "auto_open": self.auto_open,
             "created_by": self.created_by,
             "created_at": to_iso(self.created_at),
             "expires_at": to_iso(self.expires_at),
@@ -121,6 +146,8 @@ class ViewLink:
             "secret_hash": self.secret_hash,
             "max_uses": self.max_uses,
             "uses": self.uses,
+            "show_banner": self.show_banner,
+            "auto_open": self.auto_open,
             "created_by": self.created_by,
             "created_at": to_iso(self.created_at),
             "expires_at": to_iso(self.expires_at),
@@ -137,6 +164,8 @@ class ViewLink:
             secret_hash=record["secret_hash"],
             max_uses=record.get("max_uses", 0),
             uses=record.get("uses", 0),
+            show_banner=record.get("show_banner", False),
+            auto_open=record.get("auto_open", False),
             created_by=record.get("created_by") or 0,
             created_at=from_iso(record["created_at"]),
             expires_at=from_iso(record.get("expires_at")),
@@ -146,20 +175,24 @@ class ViewLink:
 
 
 def issue_view_link(
-    store: Store, user_id: int, actor_id: int | None, label: str = "", max_uses: int | None = None, expires_in_minutes: int | None = None
+    store: Store, user_id: int, actor_id: int | None, label: str = "", max_uses: int | None = None, expires_in_minutes: int | None = None,
+    show_banner: bool = False, auto_open: bool = False,
 ) -> tuple[str, dict[str, Any]]:
     """Makes a link to user_id's account and returns (credential, info), the
     credential shown once. actor_id is who asks: the account itself, an admin
     held to may_act_on_tx, or None for the operator. The owner seat and
     service accounts get none: there is nothing a person would look at in
     either. max_uses None or 0 is unlimited; expires_in_minutes None is
-    DEFAULT_TTL, 0 never. Raises BadViewLinkError, NoSuchUserError, and
+    DEFAULT_TTL, 0 never. auto_open with a use limit is
+    AutoOpenNeedsUnlimitedError. Raises BadViewLinkError, NoSuchUserError, and
     may_act_on_tx's refusals."""
     label = label.strip()
     ttl = DEFAULT_TTL if expires_in_minutes is None else timedelta(minutes=expires_in_minutes)
     uses = max_uses or 0
     if len(label) > LABEL_MAX or uses < 0 or uses > MAX_USES or ttl < timedelta(0) or ttl > timedelta(days=MAX_DAYS):
         raise BadViewLinkError()
+    if auto_open and uses != 0:
+        raise AutoOpenNeedsUnlimitedError()
     secret = encryption.url_token(32)
     now = utc_now()
     link = ViewLink(
@@ -168,6 +201,8 @@ def issue_view_link(
         label=label,
         secret_hash=encryption.sha256_hex(secret),
         max_uses=uses,
+        show_banner=show_banner,
+        auto_open=auto_open,
         created_by=actor_id or 0,
         created_at=now,
         expires_at=now + ttl if ttl > timedelta(0) else None,
@@ -186,11 +221,12 @@ def issue_view_link(
     return join_credential(store, link.id, secret), link.info()
 
 
-def redeem_view_link(store: Store, credential: str, session_ttl_seconds: int) -> SignIn:
+def redeem_view_link(store: Store, credential: str, session_ttl_seconds: int, auto: bool = False) -> SignIn:
     """Spends one visit of a link and makes the session it grants, in one
     transaction: two visits racing for the last use cannot both get in, and a
     link revoked meanwhile is refused. Every failure is ViewLinkInvalidError
-    (AUTH-5)."""
+    (AUTH-5), except auto (the page opening the link by itself) on a link
+    without auto_open: that is ViewLinkNeedsConfirmError, and spends nothing."""
     parts = split_credential(store, credential)
     if parts is None:
         raise ViewLinkInvalidError()
@@ -205,6 +241,8 @@ def redeem_view_link(store: Store, credential: str, session_ttl_seconds: int) ->
         owner = None if owner_record is None else User.from_record(owner_record)
         if owner is None or owner.disabled or owner.is_service:
             raise ViewLinkInvalidError()
+        if auto and not link.auto_open:
+            raise ViewLinkNeedsConfirmError()
         link.uses += 1
         link.last_used_at = now
         tx.put(BUCKET_VIEW_LINKS, link.id, link.to_record())

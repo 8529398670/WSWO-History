@@ -4,7 +4,10 @@ app/models/view_links.py. Go's twin is server/routes/view_links.go.
 
 GET /view/<credential> serves the app's page, as GET /login/<credential>
 does (StaticServer.serve_login_page): the page asks the person to confirm,
-and POST /api/view spends the link.
+and POST /api/view spends the link. A link made with auto_open (AUTH-78) skips
+the question: the page's script opens it (POST /api/view with auto), unless
+someone is signed in to their own account here. The GET itself still spends
+nothing.
 """
 from __future__ import annotations
 
@@ -31,6 +34,8 @@ BAD_LINK = view_links.BAD_VIEW_LINK
 Label = Annotated[str, Meta(max_length=view_links.LABEL_MAX, description="What the link is for, shown in the list of links. At most 80 characters.", extra={"error": BAD_LINK})]
 MaxUses = Annotated[int, Meta(ge=0, le=view_links.MAX_USES, description="Visits the link allows: 1-1000, or 0 (the default) for unlimited.", extra={"error": BAD_LINK})]
 ExpiresInMinutes = Annotated[int, Meta(ge=0, le=view_links.MAX_DAYS * 24 * 60, description="0 never expires. Default 10080 (7 days).", extra={"error": BAD_LINK})]
+ShowBanner = Annotated[bool, Meta(description="Show the visitor a banner saying whose account this is, read-only, with a Stop viewing button. Default false: the view is read-only either way, with nothing saying so.")]
+AutoOpen = Annotated[bool, Meta(description="Open the view as soon as the link is visited, without the visitor pressing Open view. Needs max_uses 0 (unlimited). Default false.")]
 LinkID = Annotated[str, PATH, Meta(min_length=1, max_length=64, description="The link's id, from the list of the account's view links.", extra={"error": "invalid link id"})]
 
 
@@ -42,6 +47,8 @@ class ViewLink(Reply):
     label: str
     max_uses: Annotated[int, Meta(description="Visits it allows. 0 when unlimited.")]
     uses: Annotated[int, Meta(description="Visits so far.")]
+    show_banner: Annotated[bool, Meta(description="Whether the visitor sees a banner saying this is a read-only view.")]
+    auto_open: Annotated[bool, Meta(description="Whether the view opens without the visitor pressing Open view.")]
     created_by: Annotated[int, Meta(description="Who made it: the account itself, or an admin.")]
     created_at: DateTime
     expires_at: Annotated[DateTime | None, Meta(description="null when it never expires.")]
@@ -54,12 +61,16 @@ class CreateViewLink(RequestType):
     label: Label = ""
     max_uses: MaxUses | None = None
     expires_in_minutes: ExpiresInMinutes | None = None
+    show_banner: ShowBanner = False
+    auto_open: AutoOpen = False
 
 
 class AdminCreateViewLink(UserIDPath):
     label: Label = ""
     max_uses: MaxUses | None = None
     expires_in_minutes: ExpiresInMinutes | None = None
+    show_banner: ShowBanner = False
+    auto_open: AutoOpen = False
 
 
 class RevokeMyViewLink(RequestType):
@@ -86,12 +97,16 @@ class RevokeViewLinkReply(Reply):
 
 class OpenViewLink(RequestType):
     credential: str
+    # The page opening the link by itself, with no button pressed.
+    auto: bool = False
 
 
 @route(
     "POST /api/view", summary="Open a view link", tag="Sign-in", access=PUBLIC, use=[SameOriginLogin],
     description="Opens the account a view link shows, read-only, in this browser. Any session the browser "
-    "held ends first. A view never asks for a two-factor code: it can change nothing.",
+    "held ends first. A view never asks for a two-factor code: it can change nothing. "
+    "With auto, a link made without auto_open answers 409 and spends nothing.",
+    errors=(409,),
 )
 async def open_view_link(request: Request, body: OpenViewLink) -> SignedIn:
     """Opens the account a view link shows, in this browser, as a read-only
@@ -108,7 +123,9 @@ async def open_view_link(request: Request, body: OpenViewLink) -> SignedIn:
             pass
         else:
             try:
-                signed = await run(view_links.redeem_view_link, store, credential, cfg.session_ttl_seconds)
+                signed = await run(view_links.redeem_view_link, store, credential, cfg.session_ttl_seconds, body.auto)
+            except view_links.ViewLinkNeedsConfirmError as refusal:
+                raise Refused(409, str(refusal)) from None
             except view_links.ViewLinkInvalidError:
                 pass
     if signed is None:
@@ -195,14 +212,16 @@ def _issue(request: Request, user_id: int, body: Any) -> ViewLinkReply:
     try:
         with act_on_refusals("make a view link to"):
             credential, info = view_links.issue_view_link(
-                get_store(request), user_id, actor_from(request).user.id, body.label, body.max_uses, body.expires_in_minutes
+                get_store(request), user_id, actor_from(request).user.id, body.label, body.max_uses, body.expires_in_minutes,
+                body.show_banner, body.auto_open,
             )
-    except view_links.BadViewLinkError as refusal:
+    except (view_links.BadViewLinkError, view_links.AutoOpenNeedsUnlimitedError) as refusal:
         raise Refused(400, str(refusal)) from None
     except view_links.NoSuchUserError:
         raise Refused(404, "no such user") from None
     audit(request, KIND_AUTH, "view link created", {
         "user_id": user_id, "link_id": info["id"], "label": info["label"], "max_uses": info["max_uses"], "expires_at": info["expires_at"],
+        "show_banner": info["show_banner"], "auto_open": info["auto_open"],
     })
     return ViewLinkReply(view_path=f"/view/{credential}", link=msgspec.convert(info, ViewLink))
 

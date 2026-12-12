@@ -91,7 +91,7 @@ const App = {
       return;
     }
     if ( this.viewCredential() !== "" ) {
-      this.renderViewConfirm( me );
+      await this.renderViewConfirm( me );
       return;
     }
     if ( Join.credential() !== "" ) {
@@ -197,9 +197,30 @@ const App = {
   // Opening a view link only shows this, for the same reason as a login link.
   // Someone already signed in is told that opening the view signs them out of
   // their own account, since the browser then holds only the viewing session.
-  renderViewConfirm( me ) {
+  //
+  // A link made with auto_open opens without the button: the page asks the
+  // server first (auto), and a link without it answers 409, spending
+  // nothing, so the question is shown after all. Someone signed in to their
+  // own account here is always asked, so a link never signs them out of it
+  // silently.
+  async renderViewConfirm( me ) {
+    if ( !me.authenticated || me.viewing ) {
+      try {
+        await Api.openView( this.viewCredential() , true );
+        window.location.replace( "/" );
+        return;
+      } catch ( error ) {
+        if ( error.status === 400 ) {
+          window.location.replace( "/signed-out/invalid" );
+          return;
+        }
+        // 409: the link wants the button. Anything else (rate limited,
+        // network) spent nothing either, so the button can try again.
+      }
+    }
     Dom.show( Dom.get( "view-confirm" ) , true );
-    if ( me.authenticated ) {
+    // Someone already viewing has no account of their own here to lose.
+    if ( me.authenticated && !me.viewing ) {
       const warning = I18n.get( "view_confirm.switch_warning" );
       if ( warning !== "" ) {
         const box = Dom.get( "view-switch-warning" );
@@ -394,8 +415,14 @@ const App = {
   },
 
   // The sidebar's Account entry names who is signed in on its second line.
+  // A view leaves the role out: it is always viewer there, which would say
+  // it is a view when the link was made to show no banner (AUTH-77).
   labelAccount() {
     const user = this.currentUser;
+    if ( user.viewing ) {
+      Dom.text( Dom.get( "sidebar-user" ) , user.display_name );
+      return;
+    }
     Dom.text( Dom.get( "sidebar-user" ) , user.display_name + " (" + ( I18n.get( "admin.role_" + user.role ) || user.role ) + ")" );
   },
 
@@ -506,15 +533,17 @@ const App = {
     Dom.show( Dom.get( "display-name-text" ) , viewOnly );
   },
 
-  // Opened through a view link: say whose account this is, and offer the way
-  // out. The generic view-only banner steps aside so only one shows, and the
-  // sign-in cards go (style.css hides [data-sign-in] under data-viewing).
+  // Opened through a view link: the sign-in cards go (style.css hides
+  // [data-sign-in] under data-viewing), and the generic view-only banner
+  // steps aside. Only a link made with show_banner says whose account this
+  // is and offers the way out; otherwise nothing says it is a view.
   showViewing( me ) {
     const viewing = Boolean( me.viewing );
     document.documentElement.toggleAttribute( "data-viewing" , viewing );
-    Dom.show( Dom.get( "viewing-banner" ) , viewing );
-    if ( !viewing ) return;
-    Dom.show( Dom.get( "view-only-banner" ) , false );
+    if ( viewing ) Dom.show( Dom.get( "view-only-banner" ) , false );
+    const banner = viewing && Boolean( me.viewing.show_banner );
+    Dom.show( Dom.get( "viewing-banner" ) , banner );
+    if ( !banner ) return;
     Dom.text( Dom.get( "viewing-text" ) , I18n.get( "app.viewing_body" ).replace( "{name}" , () => me.display_name ) );
     const label = me.viewing.label || "";
     Dom.text( Dom.get( "viewing-label" ) , label ? I18n.get( "app.viewing_label" ).replace( "{label}" , () => label ) : "" );

@@ -28,6 +28,13 @@ from app.models.users import RenameConflictError, get_owner_id
 EVENT_USER_CREATED = "user.created"
 EVENT_USER_DISABLED = "user.disabled"
 EVENT_USER_DELETED = "user.deleted"
+# POST /api/admin/users/{user_id}/copy-from (app/models/user_data.py), never on a
+# dry run.
+EVENT_USER_DATA_COPIED = "user.data_copied"
+# The mirror routes (app/routes/mirrors.py). A sync sends nothing: it runs
+# every 30 seconds.
+EVENT_MIRROR_CREATED = "mirror.created"
+EVENT_MIRROR_DELETED = "mirror.deleted"
 EVENT_API_KEY_CREATED = "api_key.created"
 EVENT_API_KEY_REVOKED = "api_key.revoked"
 EVENT_INVITE_LINK_CREATED = "invite_link.created"
@@ -45,6 +52,9 @@ EVENTS = [
     EVENT_USER_CREATED,
     EVENT_USER_DISABLED,
     EVENT_USER_DELETED,
+    EVENT_USER_DATA_COPIED,
+    EVENT_MIRROR_CREATED,
+    EVENT_MIRROR_DELETED,
     EVENT_API_KEY_CREATED,
     EVENT_API_KEY_REVOKED,
     EVENT_INVITE_LINK_CREATED,

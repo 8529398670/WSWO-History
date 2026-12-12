@@ -67,6 +67,12 @@ class Actor:
         return self.role == ROLE_VIEWER
 
     @property
+    def viewing(self) -> bool:
+        """A session a view link made: the account seen read-only by someone
+        holding the link (models.view_links)."""
+        return self.session is not None and bool(self.session.view_link_id)
+
+    @property
     def via_api_key(self) -> bool:
         """Distinguishes the two doors. It decides the CSRF question below, and
         it is what an endpoint reads if it genuinely must be browser-only."""
@@ -397,7 +403,8 @@ def _resolve_session(manager: instances.Manager, cfg: Config, cookies: dict[str,
     bound.bind(scope or _legacy_scope(manager), store, release)
     session, user = loaded
     extended = touch_session(store, session, cfg.session_ttl_seconds, cfg.session_max_age_seconds)
-    return Actor(user=user, role=user.role, session=session, session_extended=extended)
+    # A view link's session is the account seen read-only (models.view_links).
+    return Actor(user=user, role=ROLE_VIEWER if session.view_link_id else user.role, session=session, session_extended=extended)
 
 
 def _dummy_sha256(credential: str) -> None:
@@ -835,7 +842,7 @@ class RequireAPIKey(Guard):
 # browser a viewer is signed in on has to work.
 VIEW_ONLY_ALLOWED = re.compile(
     r"^/(?:api/logout|api/account/login-link/cancel|api/account/sessions/revoke-others"
-    r"|api/account/sessions/[^/]+/revoke|api/bulk/account/sessions/revoke|mcp|api/login(?:/[^/]+)?|api/join/[^/]+"
+    r"|api/account/sessions/[^/]+/revoke|api/bulk/account/sessions/revoke|mcp|api/login(?:/[^/]+)?|api/join/[^/]+|api/view"
     # A key rotating its own secret takes the old one away (portal contract v3).
     r"|api/keys/self/rotate"
     # A viewer key may make a viewer agent key (no stronger than itself), and
@@ -850,6 +857,35 @@ def viewer_may_call(route: str) -> bool:
     every tool (Tool.visible_to), so the two cannot disagree."""
     method, _, path = route.partition(" ")
     return method in ("GET", "HEAD", "OPTIONS") or VIEW_ONLY_ALLOWED.match(path) is not None
+
+
+# What a view link's session may not even read: the account's sign-in
+# settings. Someone looking at what Alice sees has no business with her
+# devices, keys or links.
+VIEW_LINK_HIDDEN = (
+    "/api/account/sessions", "/api/bulk/account/sessions", "/api/account/login-link", "/api/account/view-links",
+    "/api/account/two-factor", "/api/account/password", "/api/account/pin", "/api/keys", "/api/bulk/keys",
+)
+
+
+def view_link_may_call(route: str) -> bool:
+    """Whether a view link's session may send route, given as "METHOD /path":
+    reads, except of the account's sign-in settings, and signing out (and
+    opening another view link). Everything else answers 403 view_only, before
+    the viewer rule is asked (ViewOnly)."""
+    method, _, path = route.partition(" ")
+    if method == "POST" and path in ("/api/logout", "/api/view"):
+        return True
+    if method not in ("GET", "HEAD", "OPTIONS"):
+        return False
+    return not any(path == hidden or path.startswith(hidden + "/") for hidden in VIEW_LINK_HIDDEN)
+
+
+def signing_in(path: str) -> bool:
+    """The public sign-in routes. A viewer's browser posting to one is not
+    acting as the viewer, it is becoming someone (possibly someone else), so
+    the view-only rule does not apply there."""
+    return path == "/api/login" or path.startswith(("/api/login/", "/api/join/")) or path == "/api/view"
 
 
 class ViewOnly:
@@ -871,7 +907,11 @@ class ViewOnly:
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             actor = actor_from(Request(scope))
-            if actor is not None and actor.is_viewer and not viewer_may_call(f"{scope['method']} {scope['path']}"):
+            route = f"{scope['method']} {scope['path']}"
+            if actor is not None and actor.viewing and not view_link_may_call(route) and not signing_in(scope["path"]):
+                await _refuse(403, "a view link shows the account read-only, without its sign-in settings", CODE_VIEW_ONLY)(scope, receive, send)
+                return
+            if actor is not None and actor.is_viewer and not viewer_may_call(route):
                 await _refuse(403, "view_only", CODE_VIEW_ONLY)(scope, receive, send)
                 return
         await self.app(scope, receive, send)
@@ -984,6 +1024,26 @@ class RequireOwnerOrControlKey(_ThreadGuard):
     gets. It runs after RequireAdmin and RequireControl."""
 
     allowed = staticmethod(owner_or_control_key)
+
+
+def still_signed_in(manager: instances.Manager, credential: str) -> bool:
+    """Whether the session a cookie's credential names is still good: for a
+    stream, which the guards check only when it connects. Straight to
+    load_session, not through resolve_actor, for the reason still_reads_logs
+    gives: an open page re-checking is not the person being there.
+    Synchronous."""
+    scope = scope_of(credential)
+    if scope is None:
+        return False
+    try:
+        store, release = open_scope(manager, scope)
+    except instances.InstanceError:
+        return False
+    try:
+        loaded = load_session(store, credential)
+        return loaded is not None and not loaded[1].disabled
+    finally:
+        release()
 
 
 def still_reads_logs(manager: instances.Manager, credential: str) -> bool:

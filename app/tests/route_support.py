@@ -243,7 +243,7 @@ class Exchange:
 
 
 def asgi_request(
-    app: Any, path: str, cookie: str = "", method: str = "GET", send: Callable[[dict], Awaitable[None]] | None = None
+    app: Any, path: str, cookie: str = "", method: str = "GET", send: Callable[[dict], Awaitable[None]] | None = None, query: str = ""
 ) -> tuple[Exchange, asyncio.Task[None]]:
     """Start a request against app, on this event loop. uvicorn's asgi
     spec_version is what makes Starlette's StreamingResponse watch for a
@@ -258,7 +258,7 @@ def asgi_request(
         "scheme": "http",
         "path": path,
         "raw_path": path.encode(),
-        "query_string": b"",
+        "query_string": query.encode(),
         "root_path": "",
         "headers": headers,
         "client": ("127.0.0.1", 50000),

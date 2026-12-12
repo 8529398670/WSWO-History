@@ -858,7 +858,7 @@
             "type": "boolean"
           },
           "capabilities": {
-            "description": "The optional parts of that contract this app has on now: viewer_role, account_expiry, key_minting, invite_links, key_sign_in, service_accounts, key_grants, error_codes, key_rotation, admin_sessions, owner_sign_in, user_theme, instances.",
+            "description": "The optional parts of that contract this app has on now: viewer_role, account_expiry, key_minting, invite_links, key_sign_in, service_accounts, key_grants, error_codes, key_rotation, admin_sessions, owner_sign_in, user_theme, instances, instance_admin_sign_in, user_data_copy, view_links, user_data_mirror.",
             "items": {
               "type": "string"
             },
@@ -1090,6 +1090,29 @@
             "description": "The running build. dev when none was stamped.",
             "type": "string"
           },
+          "viewing": {
+            "description": "Only for a browser opened through a view link: this account is being shown read-only to whoever holds the link.",
+            "oneOf": [
+              {
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "link_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "label",
+                  "link_id"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "webhooks_enabled": {
             "description": "webhooks.enabled: whether webhooks are sent.",
             "type": "boolean",
@@ -1194,6 +1217,105 @@
         "required": [
           "display_name",
           "id"
+        ],
+        "type": "object"
+      },
+      "Mirror": {
+        "description": "A mirror: from_user_id's data kept copied into to_user_id's, and back when two_way.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "type": "integer"
+          },
+          "from_user_id": {
+            "type": "integer"
+          },
+          "id": {
+            "type": "integer"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "last_report": {
+            "items": {
+              "$ref": "#/components/schemas/MirrorPart"
+            },
+            "type": "array"
+          },
+          "last_sync_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "not_mirrored": {
+            "items": {
+              "$ref": "#/components/schemas/UserDataNotCopied"
+            },
+            "type": "array"
+          },
+          "on_name_clash": {
+            "type": "string"
+          },
+          "to_user_id": {
+            "type": "integer"
+          },
+          "two_way": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "created_at",
+          "created_by",
+          "from_user_id",
+          "id",
+          "last_error",
+          "last_report",
+          "last_sync_at",
+          "not_mirrored",
+          "on_name_clash",
+          "to_user_id",
+          "two_way"
+        ],
+        "type": "object"
+      },
+      "MirrorPart": {
+        "properties": {
+          "conflicts": {
+            "description": "Two-way: records changed on both sides; the later change won.",
+            "type": "integer"
+          },
+          "copied": {
+            "description": "New records copied to the other side.",
+            "type": "integer"
+          },
+          "deleted": {
+            "description": "Copies deleted because their record was.",
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Records left out: a name clash under skip, or one the part could not copy now.",
+            "type": "integer"
+          },
+          "updated": {
+            "description": "Copies brought up to date.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conflicts",
+          "copied",
+          "deleted",
+          "name",
+          "skipped",
+          "updated"
         ],
         "type": "object"
       },
@@ -2164,6 +2286,126 @@
           "role",
           "two_factor",
           "username"
+        ],
+        "type": "object"
+      },
+      "UserDataNotCopied": {
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "UserDataPart": {
+        "properties": {
+          "clashes": {
+            "description": "The source's names the target already had, at most 50; the counts cover the rest.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "copied": {
+            "description": "Records copied as new ones.",
+            "type": "integer"
+          },
+          "merged": {
+            "description": "Records whose items went into the target's record of the same name (on_name_clash merge).",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The part: a kind of record, as the app registered it.",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Records not copied: a name clash under skip, or what the target already had of its own.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clashes",
+          "copied",
+          "merged",
+          "name",
+          "skipped"
+        ],
+        "type": "object"
+      },
+      "ViewLink": {
+        "description": "A link that opens one account read-only, with no sign-in. The secret is shown once, when it is made.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "description": "Who made it: the account itself, or an admin.",
+            "type": "integer"
+          },
+          "expires_at": {
+            "description": "null when it never expires.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "live": {
+            "description": "Whether it still opens the account: not revoked, expired or used up.",
+            "type": "boolean"
+          },
+          "max_uses": {
+            "description": "Visits it allows. 0 when unlimited.",
+            "type": "integer"
+          },
+          "revoked_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "user_id": {
+            "type": "integer"
+          },
+          "uses": {
+            "description": "Visits so far.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "created_at",
+          "created_by",
+          "expires_at",
+          "id",
+          "label",
+          "last_used_at",
+          "live",
+          "max_uses",
+          "revoked_at",
+          "user_id",
+          "uses"
         ],
         "type": "object"
       },
@@ -3651,6 +3893,237 @@
         ]
       },
       "x-feature": "two_factor"
+    },
+    "/api/account/view-links": {
+      "get": {
+        "operationId": "get_api_account_view_links",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "links": {
+                      "description": "Newest first, revoked and expired ones included for 30 days.",
+                      "items": {
+                        "$ref": "#/components/schemas/ViewLink"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "links"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Your view links",
+        "tags": [
+          "Account"
+        ]
+      },
+      "post": {
+        "description": "A link that shows your account to whoever opens it, read-only, with no sign-in. It lasts 7 days and any number of visits unless you say otherwise. The path is shown only now.",
+        "operationId": "post_api_account_view_links",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "expires_in_minutes": {
+                    "description": "0 never expires. Default 10080 (7 days).",
+                    "maximum": 525600,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "label": {
+                    "description": "What the link is for, shown in the list of links. At most 80 characters.",
+                    "maxLength": 80,
+                    "type": "string"
+                  },
+                  "max_uses": {
+                    "description": "Visits the link allows: 1-1000, or 0 (the default) for unlimited.",
+                    "maximum": 1000,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "link": {
+                      "$ref": "#/components/schemas/ViewLink"
+                    },
+                    "view_path": {
+                      "description": "Path of the view link. Anyone holding it sees the account read-only: treat it like a password. Shown only now.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "link",
+                    "view_path"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Make a view link to your account",
+        "tags": [
+          "Account"
+        ]
+      }
+    },
+    "/api/account/view-links/{link_id}/revoke": {
+      "post": {
+        "description": "The link stops working, and every view it has open ends.",
+        "operationId": "post_api_account_view_links_link_id_revoke",
+        "parameters": [
+          {
+            "description": "The link's id, from the list of the account's view links.",
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ended": {
+                      "description": "Views it had open, now ended.",
+                      "type": "integer"
+                    },
+                    "link": {
+                      "$ref": "#/components/schemas/ViewLink"
+                    }
+                  },
+                  "required": [
+                    "ended",
+                    "link"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Stop one of your view links",
+        "tags": [
+          "Account"
+        ]
+      }
     },
     "/api/admin/files": {
       "get": {
@@ -5630,6 +6103,374 @@
       },
       "x-feature": "api_keys"
     },
+    "/api/admin/mirrors": {
+      "get": {
+        "description": "Every mirror, or with user_id only those that account is on, with each one's last sync, its report and any error.",
+        "operationId": "get_api_admin_mirrors",
+        "parameters": [
+          {
+            "description": "Only the mirrors this account is on, either side.",
+            "in": "query",
+            "name": "user_id",
+            "schema": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "mirrors": {
+                      "items": {
+                        "$ref": "#/components/schemas/Mirror"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "mirrors"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Mirrors between accounts",
+        "tags": [
+          "Admin"
+        ],
+        "x-required-role": "admin"
+      },
+      "post": {
+        "description": "Copies what from_user_id makes in the app to to_user_id, and keeps the copies current: new records, changes and deletes follow within about a minute. two_way mirrors to_user_id's back as well; when a record changed on both sides, the later change wins. Records that arrived through a mirror are never mirrored onward. The parts are copy-from's (themes and shortcuts are not mirrored); the refusals are copy-from's, plus 409 when the two accounts already have a mirror. The first sync runs now, and the reply carries its report.",
+        "operationId": "post_api_admin_mirrors",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "from_user_id": {
+                    "description": "The account whose data is mirrored.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "on_name_clash": {
+                    "description": "A record whose name the other account already has: suffix (the default) copies it with \" (from <name>)\" added; skip leaves it out. merge is suffix here.",
+                    "enum": [
+                      "suffix",
+                      "merge",
+                      "skip"
+                    ],
+                    "type": "string"
+                  },
+                  "to_user_id": {
+                    "description": "The account that receives the copies.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "two_way": {
+                    "description": "Mirror to_user_id's data back to from_user_id too. When a record changed on both sides, the later change wins.",
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "from_user_id",
+                  "to_user_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "mirror": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/Mirror"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "mirror"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Mirror one account's data into another",
+        "tags": [
+          "Admin"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/admin/mirrors/{mirror_id}/delete": {
+      "post": {
+        "description": "The mirror stops. Its copies stay, as ordinary records of the account they are in, unless remove_copies is true.",
+        "operationId": "post_api_admin_mirrors_mirror_id_delete",
+        "parameters": [
+          {
+            "description": "The mirror's id, from GET /api/admin/mirrors (admin_list_mirrors over MCP).",
+            "in": "path",
+            "name": "mirror_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "remove_copies": {
+                    "description": "Delete the copies the mirror made too. Without it they stay, as ordinary records of the account they are in.",
+                    "type": "boolean"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "removed": {
+                      "description": "Copies deleted (remove_copies).",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "ok",
+                    "removed"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "End a mirror",
+        "tags": [
+          "Admin"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/admin/mirrors/{mirror_id}/sync": {
+      "post": {
+        "description": "Runs the mirror's sync now and answers with it; the sync also runs on its own every 30 seconds or so.",
+        "operationId": "post_api_admin_mirrors_mirror_id_sync",
+        "parameters": [
+          {
+            "description": "The mirror's id, from GET /api/admin/mirrors (admin_list_mirrors over MCP).",
+            "in": "path",
+            "name": "mirror_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "mirror": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/Mirror"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "mirror"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Bring a mirror up to date now",
+        "tags": [
+          "Admin"
+        ],
+        "x-required-role": "admin"
+      }
+    },
     "/api/admin/storage": {
       "get": {
         "description": "How many bytes everyone's files use together, and this instance's storage limit (0 for none).",
@@ -6232,6 +7073,132 @@
           }
         ],
         "summary": "Stop an account's login link working",
+        "tags": [
+          "Admin"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/admin/users/{user_id}/copy-from": {
+      "post": {
+        "description": "Copies what from_user_id made in the app (its themes and shortcuts, its files, and the app's own records) to user_id, as new records, in one step: all of it or none. Sessions, API keys, login and invite links, webhooks, the password, the PIN and two-factor are never copied. Themes and shortcuts are copied only to an account with none of its own. 409 when either account is the owner, an owner seat or a service account; the owner rule applies to both accounts. dry_run says what would be copied and writes nothing.",
+        "operationId": "post_api_admin_users_user_id_copy_from",
+        "parameters": [
+          {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "dry_run": {
+                    "description": "Say what would be copied, and write nothing.",
+                    "type": "boolean"
+                  },
+                  "from_user_id": {
+                    "description": "The account whose data is copied. user_id, in the path, receives the copy.",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "on_name_clash": {
+                    "description": "A record whose name the target already has: suffix (the default) copies it with \" (from <source's name>)\" added; merge puts its items into the target's record of that name where the part supports it, and is suffix elsewhere; skip leaves it out.",
+                    "enum": [
+                      "suffix",
+                      "merge",
+                      "skip"
+                    ],
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "from_user_id"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "not_copied": {
+                      "description": "The kinds of record this app never copies, and why: records shared between people.",
+                      "items": {
+                        "$ref": "#/components/schemas/UserDataNotCopied"
+                      },
+                      "type": "array"
+                    },
+                    "parts": {
+                      "description": "What each part copied, in the order the app registered them.",
+                      "items": {
+                        "$ref": "#/components/schemas/UserDataPart"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "dry_run",
+                    "not_copied",
+                    "parts"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Copy another account's data into this one",
         "tags": [
           "Admin"
         ],
@@ -7519,6 +8486,296 @@
         "x-required-role": "admin"
       },
       "x-feature": "appearance"
+    },
+    "/api/admin/users/{user_id}/view-links": {
+      "get": {
+        "description": "The account's view links, newest first, with what each allows and whether it still opens the account. Revoked and expired ones stay listed for 30 days.",
+        "operationId": "get_api_admin_users_user_id_view_links",
+        "parameters": [
+          {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "links": {
+                      "description": "Newest first, revoked and expired ones included for 30 days.",
+                      "items": {
+                        "$ref": "#/components/schemas/ViewLink"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "links"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "An account's view links",
+        "tags": [
+          "Admin"
+        ],
+        "x-required-role": "admin"
+      },
+      "post": {
+        "description": "A link that shows the account to whoever opens it, read-only, with no sign-in: what the person sees, minus their sign-in settings. It lasts 7 days and any number of visits unless you say otherwise. The owner rule applies; an owner seat and a service account have none. The path is shown only now.",
+        "operationId": "post_api_admin_users_user_id_view_links",
+        "parameters": [
+          {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "expires_in_minutes": {
+                    "description": "0 never expires. Default 10080 (7 days).",
+                    "maximum": 525600,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  },
+                  "label": {
+                    "description": "What the link is for, shown in the list of links. At most 80 characters.",
+                    "maxLength": 80,
+                    "type": "string"
+                  },
+                  "max_uses": {
+                    "description": "Visits the link allows: 1-1000, or 0 (the default) for unlimited.",
+                    "maximum": 1000,
+                    "minimum": 0,
+                    "type": [
+                      "integer",
+                      "null"
+                    ]
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "link": {
+                      "$ref": "#/components/schemas/ViewLink"
+                    },
+                    "view_path": {
+                      "description": "Path of the view link. Anyone holding it sees the account read-only: treat it like a password. Shown only now.",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "link",
+                    "view_path"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Make a view link to an account",
+        "tags": [
+          "Admin"
+        ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/admin/users/{user_id}/view-links/{link_id}/revoke": {
+      "post": {
+        "description": "The link stops working, and every view it has open ends. The owner rule applies.",
+        "operationId": "post_api_admin_users_user_id_view_links_link_id_revoke",
+        "parameters": [
+          {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The link's id, from the list of the account's view links.",
+            "in": "path",
+            "name": "link_id",
+            "required": true,
+            "schema": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ended": {
+                      "description": "Views it had open, now ended.",
+                      "type": "integer"
+                    },
+                    "link": {
+                      "$ref": "#/components/schemas/ViewLink"
+                    }
+                  },
+                  "required": [
+                    "ended",
+                    "link"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Stop an account's view link",
+        "tags": [
+          "Admin"
+        ],
+        "x-required-role": "admin"
+      }
     },
     "/api/api.json": {
       "get": {
@@ -8958,6 +10215,57 @@
         "x-bulk-of": "POST /api/files/{file_id}/restore"
       },
       "x-feature": "files"
+    },
+    "/api/changes": {
+      "get": {
+        "operationId": "get_api_changes",
+        "parameters": [
+          {
+            "description": "The topics this page watches, comma-separated: lower-case words like jobs or files, at most 32.",
+            "in": "query",
+            "name": "topics",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          }
+        ],
+        "summary": "Hear when what a page shows has changed",
+        "tags": [
+          "Account"
+        ]
+      }
     },
     "/api/files": {
       "get": {
@@ -16947,6 +18255,68 @@
         "summary": "List team",
         "tags": [
           "Account"
+        ]
+      }
+    },
+    "/api/view": {
+      "post": {
+        "description": "Opens the account a view link shows, read-only, in this browser. Any session the browser held ends first. A view never asks for a two-factor code: it can change nothing.",
+        "operationId": "post_api_view",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "credential": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "credential"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "ok"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [],
+        "summary": "Open a view link",
+        "tags": [
+          "Sign-in"
         ]
       }
     },

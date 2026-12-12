@@ -69,6 +69,10 @@ class Registry:
         # Hears the name of a job whose run failed, in the job's worker
         # thread. main points it at webhooks.
         self.on_failure: Callable[[str], None] | None = None
+        # Hears the name of a job that has started or finished a run, once its
+        # record is saved: the Jobs screen's live updates (app/core/changes.py).
+        # Also in the job's worker thread.
+        self.on_change: Callable[[str], None] | None = None
 
     def register(self, name: str, interval_seconds: int, fn: Callable[[], tuple[str, str]]) -> None:
         if name in self._jobs:
@@ -120,8 +124,20 @@ class Registry:
         finally:
             job.running = False
 
+    def _changed(self, name: str) -> None:
+        """Tell on_change, if anyone listens."""
+        if self.on_change is not None:
+            self.on_change(name)
+
     def _execute(self, job: Job) -> None:
         mark_started(self.store, job.name, self.now())
+        self._changed(job.name)
+        try:
+            self._run_and_record(job)
+        finally:
+            self._changed(job.name)
+
+    def _run_and_record(self, job: Job) -> None:
         try:
             note, error = job.fn()
         except Exception as failure:  # noqa: BLE001 -- a job must never take the server down

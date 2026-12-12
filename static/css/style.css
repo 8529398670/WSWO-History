@@ -912,3 +912,10 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
    and the Create buttons a screen away. */
 .playlist-entries { max-height: 28rem; }
 .history-progress { height: 0.375rem; }
+
+/* Opened through a view link: app.js marks <html> data-viewing. The cards
+   about how this account signs in carry data-sign-in and go, since the server
+   refuses every one of them with 403 while the browser is only viewing. */
+[data-viewing] [data-sign-in] {
+  display: none !important;
+}

@@ -90,6 +90,10 @@ const App = {
       this.renderLoginConfirm( me );
       return;
     }
+    if ( this.viewCredential() !== "" ) {
+      this.renderViewConfirm( me );
+      return;
+    }
     if ( Join.credential() !== "" ) {
       await Join.init( me );
       return;
@@ -124,6 +128,18 @@ const App = {
   // page. Nothing has been redeemed at that point.
   loginCredential() {
     const prefix = "/login/";
+    const path = window.location.pathname;
+    if ( path.indexOf( prefix ) !== 0 ) return "";
+    try {
+      return decodeURIComponent( path.slice( prefix.length ) ).replace( /\/+$/ , "" );
+    } catch ( error ) {
+      return "";
+    }
+  },
+
+  // A view link is /view/<credential>: the same page, nothing spent yet.
+  viewCredential() {
+    const prefix = "/view/";
     const path = window.location.pathname;
     if ( path.indexOf( prefix ) !== 0 ) return "";
     try {
@@ -178,6 +194,40 @@ const App = {
     } );
   },
 
+  // Opening a view link only shows this, for the same reason as a login link.
+  // Someone already signed in is told that opening the view signs them out of
+  // their own account, since the browser then holds only the viewing session.
+  renderViewConfirm( me ) {
+    Dom.show( Dom.get( "view-confirm" ) , true );
+    if ( me.authenticated ) {
+      const warning = I18n.get( "view_confirm.switch_warning" );
+      if ( warning !== "" ) {
+        const box = Dom.get( "view-switch-warning" );
+        Dom.text( box , warning.replace( "{name}" , () => me.display_name ) );
+        Dom.show( box , true );
+      }
+    }
+
+    const button = Dom.get( "view-confirm-button" );
+    button.addEventListener( "click" , async () => {
+      button.disabled = true;
+      try {
+        await Api.openView( this.viewCredential() );
+        // replace, not assign: the link should not stay in the back button.
+        window.location.replace( "/" );
+      } catch ( error ) {
+        if ( error.status === 400 ) {
+          window.location.replace( "/signed-out/invalid" );
+          return;
+        }
+        // Anything else (rate limited, network) leaves the link unspent,
+        // so let them try again.
+        button.disabled = false;
+        this.showError( error.message );
+      }
+    } );
+  },
+
   // Says so on every screen, so nobody wonders why a change was refused and
   // the owner, whom the mode lets through, cannot leave it on by accident.
   showMaintenance( me ) {
@@ -214,6 +264,7 @@ const App = {
     Dom.get( "announcement-dismiss" ).addEventListener( "click" , () => this.onDismissAnnouncement() );
     Dom.show( Dom.get( "app-nav" ) , true );
     this.showViewOnly( me );
+    this.showViewing( me );
     this.labelAccount();
     ThemeEditor.init( me );
     Shortcuts.signedIn( me );
@@ -237,11 +288,15 @@ const App = {
     TwoFactor.init( me );
     Fresh.init( me );
     Live.init( me );
+    // Before the screens, which call Changes.watch from their init.
+    Changes.init();
     // Side by side: the wait is the slowest screen, not all of them added up.
     const loading = [];
-    loading.push( Keys.init( me ) );
-    loading.push( Portal.init( me ) );
-    loading.push( Sessions.init() );
+    // Looking through a view link, the server refuses all three (403).
+    if ( !me.viewing ) loading.push( Keys.init( me ) );
+    if ( !me.viewing ) loading.push( Portal.init( me ) );
+    if ( !me.viewing ) loading.push( Sessions.init() );
+    loading.push( ViewLinks.init( me ) );
     About.init( me );
     loading.push( Instances.init( me ) );
     // The owner's control session holds no instance's data: no files, no
@@ -267,6 +322,8 @@ const App = {
       Qr.toggle( Dom.get( "login-link-qr-button" ) , Dom.get( "login-link-qr" ) , Dom.get( "login-link-value" ) );
       Pager.search( "users-table" , "users-search" , () => this.refreshUsers() );
       Dom.get( "user-sessions-close" ).addEventListener( "click" , () => Sessions.closeFor() );
+      Dom.get( "user-view-links-close" ).addEventListener( "click" , () => ViewLinks.closeFor() );
+      Mirrors.init();
       Pager.sortable( "users-table" , () => this.refreshUsers() );
       loading.push( this.refreshUsers() );
       loading.push( Invites.init( me ) );
@@ -449,6 +506,27 @@ const App = {
     Dom.show( Dom.get( "display-name-text" ) , viewOnly );
   },
 
+  // Opened through a view link: say whose account this is, and offer the way
+  // out. The generic view-only banner steps aside so only one shows, and the
+  // sign-in cards go (style.css hides [data-sign-in] under data-viewing).
+  showViewing( me ) {
+    const viewing = Boolean( me.viewing );
+    document.documentElement.toggleAttribute( "data-viewing" , viewing );
+    Dom.show( Dom.get( "viewing-banner" ) , viewing );
+    if ( !viewing ) return;
+    Dom.show( Dom.get( "view-only-banner" ) , false );
+    Dom.text( Dom.get( "viewing-text" ) , I18n.get( "app.viewing_body" ).replace( "{name}" , () => me.display_name ) );
+    const label = me.viewing.label || "";
+    Dom.text( Dom.get( "viewing-label" ) , label ? I18n.get( "app.viewing_label" ).replace( "{label}" , () => label ) : "" );
+    Dom.show( Dom.get( "viewing-label" ) , label !== "" );
+    Dom.get( "viewing-stop-button" ).addEventListener( "click" , async () => {
+      try {
+        await Api.logout();
+      } catch ( error ) { /* reloading lands on the signed-out page either way */ }
+      window.location.reload();
+    } );
+  },
+
   async refreshUsers() {
     const body = Dom.get( "users-table" ).querySelector( "tbody" );
     await Pager.load( "users-table" , "users" , ( offset ) => Api.listUsers( offset , Pager.params( "users-table" ) ) , function ( user ) {
@@ -627,6 +705,22 @@ const App = {
         on: { click: () => Sessions.showFor( user ) },
       } );
 
+      // View links and mirrors for this account, as cards under the table.
+      // Only a person's account has either: an owner seat and a service
+      // account have no view links, and mirrors leave out the owner too.
+      const person = user.kind === "person";
+      const seesLinks = person && ( user.id === App.currentUser.id || App.mayManage( user ) );
+      const viewLinksButton = !seesLinks ? null : Dom.el( "button" , {
+        class: "btn btn-sm btn-outline-secondary",
+        text: I18n.get( "admin.view_links_button" ),
+        on: { click: () => ViewLinks.showFor( user ) },
+      } );
+      const mirrorsButton = !( person && !user.owner && App.mayManage( user ) ) ? null : Dom.el( "button" , {
+        class: "btn btn-sm btn-outline-secondary",
+        text: I18n.get( "admin.mirrors_button" ),
+        on: { click: () => Mirrors.showFor( user ) },
+      } );
+
       // The per-account password switch of the owner and the instance admins.
       // Everyone else gets a 404 from the server, so it is not offered.
       const canBlock = ( App.currentUser.is_owner || App.currentUser.account_role === "instance_admin" ) && App.currentUser.passwords_enabled && App.mayManage( user );
@@ -663,6 +757,8 @@ const App = {
             reissueButton,
             cancelLinkButton,
             sessionsButton,
+            viewLinksButton,
+            mirrorsButton,
             passwordButton,
             resetButton,
             revokeButton,

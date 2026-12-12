@@ -30,6 +30,7 @@ from app.core.logs import KIND_ADMIN
 from app.core.security import decrypt_cookie, manager_from, open_scope, scope_of
 from app.history import archive, services
 from app.history.runner import History, NoHistory
+from app.models import history_user_data  # noqa: F401  (registers what a copy leaves out)
 from app.models import streaming
 from app.models.sessions import load_session
 from app.routes.helpers import Refused, error, get_config, get_store, run

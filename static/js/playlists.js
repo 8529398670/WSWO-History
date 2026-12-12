@@ -23,8 +23,9 @@ const Playlists = {
   loadedOnce: false,
 
   init( me ) {
-    // Who may set the keys on the Streaming services screen (streaming.js).
-    this.setsKeys = Boolean( me.is_owner ) || me.account_role === "instance_admin";
+    // Who may set the keys on the Streaming services screen (streaming.js):
+    // nobody looking through a view link, and no viewer.
+    this.setsKeys = ( Boolean( me.is_owner ) || me.account_role === "instance_admin" ) && me.role !== "viewer" && !me.viewing;
     [ "playlists-show" , "playlists-order" , "playlists-service" ].forEach( ( id ) => {
       Dom.get( id ).addEventListener( "change" , () => this.refresh() );
     } );

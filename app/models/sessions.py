@@ -52,6 +52,10 @@ class Session:
     # The admin who reissued the login link this session came from, 0 when
     # nobody else did (see login_tokens.LoginToken.issued_by).
     issued_by: int = 0
+    # The view link this session came from, empty for a session a person
+    # signed in to. Such a session is the account seen read-only: its role is
+    # capped at viewer, and it ends with the link (see view_links.py).
+    view_link_id: str = ""
     # The record's key. Filled in on the way out of the store and never written
     # into the record.
     id: str = ""
@@ -76,6 +80,8 @@ class Session:
             record["minted_by_key"] = self.minted_by_key
         if self.issued_by:
             record["issued_by"] = self.issued_by
+        if self.view_link_id:
+            record["view_link_id"] = self.view_link_id
         return record
 
     @classmethod
@@ -92,6 +98,7 @@ class Session:
             label=record.get("label", ""),
             minted_by_key=record.get("minted_by_key", ""),
             issued_by=record.get("issued_by") or 0,
+            view_link_id=record.get("view_link_id", ""),
         )
 
 
@@ -204,6 +211,12 @@ def load_session(store: Store, credential: str) -> tuple[Session, User] | None:
     from app.models.api_keys import key_born_session_dead
     if key_born_session_dead(store, session.minted_by_key):
         return None
+    # A view link's session ends with the link. Imported here: view_links
+    # imports this module.
+    if session.view_link_id:
+        from app.models.view_links import view_link_session_dead
+        if view_link_session_dead(store, session.view_link_id):
+            return None
     return session, user
 
 

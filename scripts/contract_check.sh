@@ -88,6 +88,21 @@ if listed instance_admin_sign_in; then
 elif listed instances; then
 	warn "instance admins: instance_admin_sign_in is not listed, so the portal cannot open the app for a group's admin -- run the webserver-upgrade skill"
 fi
+if listed user_data_copy; then
+	pass "user data copy: the portal may copy one account's data to another"
+else
+	warn "user data copy: user_data_copy is not listed, so Duplicate a person makes empty accounts here -- run the webserver-upgrade skill"
+fi
+if listed view_links; then
+	pass "view links: the portal may hand out read-only links to an account"
+else
+	warn "view links: view_links is not listed, so the portal cannot open an account read-only here -- run the webserver-upgrade skill"
+fi
+if listed user_data_mirror; then
+	pass "mirrors: the portal may keep one account's data copied into another"
+else
+	warn "mirrors: user_data_mirror is not listed, so the portal cannot mirror data between accounts here -- run the webserver-upgrade skill"
+fi
 
 mints=""
 if listed key_grants; then

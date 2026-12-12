@@ -107,6 +107,14 @@
         <span class="badge text-bg-secondary"><i class="bi bi-eye" aria-hidden="true"></i> <span data-i18n="app.view_only_badge"></span></span>
         <span data-i18n="app.view_only_body"></span>
       </p>
+      <!-- Opened through a view link: App.showViewing shows this in place of the
+           banner above. Stop viewing signs the browser out. -->
+      <p id="viewing-banner" class="alert alert-secondary d-flex flex-wrap align-items-center gap-2" role="status" hidden>
+        <span class="badge text-bg-secondary"><i class="bi bi-eye" aria-hidden="true"></i> <span data-i18n="app.viewing_badge"></span></span>
+        <span id="viewing-text"></span>
+        <span id="viewing-label" class="text-body-secondary"></span>
+        <button id="viewing-stop-button" type="button" class="btn btn-sm btn-outline-secondary ms-auto" data-i18n="app.viewing_stop_button"></button>
+      </p>
       <p id="maintenance-banner" class="alert alert-warning" role="status" hidden></p>
       <!-- server.announcement, until dismissed. See App.showAnnouncement. -->
       <div id="announcement-banner" class="alert alert-info alert-dismissible" role="status" hidden>
@@ -175,6 +183,17 @@
           <p data-i18n="login_confirm.body"></p>
           <p id="login-switch-warning" class="alert alert-warning" hidden></p>
           <button id="login-confirm-button" class="btn btn-primary" data-i18n="login_confirm.button"></button>
+        </div>
+      </section>
+
+      <!-- What a view link opens. Nothing is spent until the button is pressed
+           -- see renderViewConfirm in app.js. -->
+      <section id="view-confirm" class="card" hidden>
+        <div class="card-body">
+          <h2 class="h4 card-title" data-i18n="view_confirm.heading"></h2>
+          <p data-i18n="view_confirm.body"></p>
+          <p id="view-switch-warning" class="alert alert-warning" hidden></p>
+          <button id="view-confirm-button" class="btn btn-primary" data-i18n="view_confirm.button"></button>
         </div>
       </section>
 
@@ -516,7 +535,7 @@
                Any signed-in user may mint one; see Api.createMyLoginLink.
                A viewer may not, so the whole card is a write. The owner seat
                has none of its own, so app.js hides it there. -->
-          <section id="my-link-panel" class="card" data-write>
+          <section id="my-link-panel" class="card" data-write data-sign-in>
             <div class="card-body">
               <h3 class="card-title" data-i18n="account.device_heading"></h3>
               <p class="text-body-secondary" data-i18n="account.device_description"></p>
@@ -540,7 +559,7 @@
           </section>
 
           <!-- Only while the owner has auth.passwords on; see password.js. -->
-          <section class="card" id="password-panel" data-path="/account/password" data-write hidden>
+          <section class="card" id="password-panel" data-path="/account/password" data-write data-sign-in hidden>
             <div class="card-body">
               <h3 class="card-title" data-i18n="password.heading"></h3>
               <p class="text-body-secondary" data-i18n="password.description"></p>
@@ -574,7 +593,7 @@
           </section>
 
           <!-- Only for non-admin accounts; see pin.js. -->
-          <section class="card" id="pin-panel" data-path="/account/pin" data-write hidden>
+          <section class="card" id="pin-panel" data-path="/account/pin" data-write data-sign-in hidden>
             <div class="card-body">
               <h3 class="card-title" data-i18n="pin.heading"></h3>
               <p class="text-body-secondary" data-i18n="pin.description"></p>
@@ -594,7 +613,7 @@
           </section>
 
           <!-- Only while the owner has auth.two_factor on; see two_factor.js. -->
-          <section class="card" id="two-factor-panel" data-path="/account/two-factor" data-write hidden>
+          <section class="card" id="two-factor-panel" data-path="/account/two-factor" data-write data-sign-in hidden>
             <div class="card-body">
               <h3 class="card-title" data-i18n="two_factor.heading"></h3>
               <p class="text-body-secondary" data-i18n="two_factor.description"></p>
@@ -639,7 +658,7 @@
           </section>
           <!-- The owner inside an instance has no two-factor of its own: this
                says where it is, on the owner's account on the Instances side. -->
-          <section class="card" id="two-factor-seat-panel" hidden>
+          <section class="card" id="two-factor-seat-panel" data-sign-in hidden>
             <div class="card-body">
               <h3 class="card-title" data-i18n="two_factor.heading"></h3>
               <p class="text-body-secondary mb-0" data-i18n="two_factor.seat_note"></p>
@@ -651,7 +670,7 @@
             select is revealed only for an admin (see keys.js) because a key can
             never carry more permission than the account that owns it.
           -->
-          <section class="card" id="api-keys-panel" data-path="/account/api-keys" hidden>
+          <section class="card" id="api-keys-panel" data-path="/account/api-keys" data-sign-in hidden>
             <div class="card-body">
               <h3 class="card-title" data-i18n="api_keys.heading"></h3>
               <p class="text-body-secondary" data-i18n="api_keys.description"></p>
@@ -774,7 +793,7 @@
             it. Nothing here the API keys card cannot do; it saves the reading.
             See mcp.js.
           -->
-          <section class="card" id="mcp-panel" hidden>
+          <section class="card" id="mcp-panel" data-sign-in hidden>
             <div class="card-body">
               <h3 class="card-title" data-i18n="mcp.heading"></h3>
               <p class="text-body-secondary" data-i18n="mcp.description"></p>
@@ -864,10 +883,20 @@
             </div>
           </section>
 
+          <!-- Links that show this account read-only to whoever holds one, with no
+               sign-in; see view_links.js. A viewer makes none, and nobody
+               looking through a view link sees this. -->
+          <section id="view-links-card" class="card" data-write data-sign-in hidden>
+            <div class="card-body">
+              <h3 class="card-title" data-i18n="view_links.heading"></h3>
+              <div id="view-links-body"></div>
+            </div>
+          </section>
+
           <!-- Every device with a live session on this account; see sessions.js.
                Folded away until opened, and remembered open or shut in this
                browser. It is only fetched while open. -->
-          <details class="card card-collapse" id="sessions-card">
+          <details class="card card-collapse" id="sessions-card" data-sign-in>
             <summary class="card-header">
               <h3 class="card-title" data-i18n="sessions.heading"></h3>
             </summary>
@@ -1135,6 +1164,28 @@
                   <tbody></tbody>
                 </table>
               </div>
+            </div>
+          </section>
+
+          <!-- One account's view links, from its View links button. See ViewLinks.showFor. -->
+          <section id="user-view-links" class="card" hidden>
+            <div class="card-body">
+              <div class="d-flex align-items-center justify-content-between gap-2">
+                <h3 id="user-view-links-heading" class="card-title mb-0"></h3>
+                <button id="user-view-links-close" type="button" class="btn-close" data-i18n-attr="aria-label:nav.close"></button>
+              </div>
+              <div id="user-view-links-body" class="mt-2"></div>
+            </div>
+          </section>
+
+          <!-- One account's mirrors, from its Mirrors button. See Mirrors.showFor. -->
+          <section id="user-mirrors" class="card" hidden>
+            <div class="card-body">
+              <div class="d-flex align-items-center justify-content-between gap-2">
+                <h3 id="user-mirrors-heading" class="card-title mb-0"></h3>
+                <button id="user-mirrors-close" type="button" class="btn-close" data-i18n-attr="aria-label:nav.close"></button>
+              </div>
+              <div id="user-mirrors-body" class="mt-2"></div>
             </div>
           </section>
         </section>
@@ -1734,6 +1785,8 @@
   <script src="/js/dom.js"></script>
   <script src="/js/qr.js"></script>
   <script src="/js/login_links.js"></script>
+  <script src="/js/view_links.js"></script>
+  <script src="/js/mirrors.js"></script>
   <script src="/js/i18n.js"></script>
   <script src="/js/undo.js"></script>
   <script src="/js/shortcuts.js"></script>
@@ -1764,6 +1817,7 @@
   <script src="/js/transfer.js"></script>
   <script src="/js/instances.js"></script>
   <script src="/js/fresh.js"></script>
+  <script src="/js/changes.js"></script>
   <script src="/js/live.js"></script>
   <script src="/js/app.js"></script>
 </body>

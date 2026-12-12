@@ -52,6 +52,12 @@ BUCKET_WEBHOOK_DELIVERIES = "webhook_deliveries"
 BUCKET_FILES = "files"
 # What the owner calls an address. See app/models/ip_names.py.
 BUCKET_IP_NAMES = "ip_names"
+# Read-only links to one account. See app/models/view_links.py.
+BUCKET_VIEW_LINKS = "view_links"
+# Copies of one account's data kept in another, and which record is whose.
+# See app/models/mirrors.py.
+BUCKET_MIRRORS = "mirrors"
+BUCKET_MIRROR_LINKS = "mirror_links"
 # The instance registry. Only control.db writes it; it exists, empty, in every
 # database so all of them have one shape. See app/core/instances.py.
 BUCKET_INSTANCES = "instances"
@@ -71,6 +77,9 @@ BUCKETS = (
     BUCKET_WEBHOOK_DELIVERIES,
     BUCKET_FILES,
     BUCKET_IP_NAMES,
+    BUCKET_VIEW_LINKS,
+    BUCKET_MIRRORS,
+    BUCKET_MIRROR_LINKS,
     BUCKET_INSTANCES,
     BUCKET_META,
     BUCKET_STREAMING,

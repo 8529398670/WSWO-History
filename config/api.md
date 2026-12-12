@@ -63,7 +63,11 @@ An error reply is a JSON object whose `error` says what went wrong.
 | POST | [`/api/account/two-factor/confirm`](#post-apiaccounttwo-factorconfirm) | Turn two-factor on | browser session only, anyone signed in |
 | POST | [`/api/account/two-factor/disable`](#post-apiaccounttwo-factordisable) | Turn two-factor off | browser session only, anyone signed in |
 | POST | [`/api/account/two-factor/start`](#post-apiaccounttwo-factorstart) | Begin two-factor setup | browser session only, anyone signed in |
+| GET | [`/api/account/view-links`](#get-apiaccountview-links) | Your view links | browser session only, anyone signed in |
+| POST | [`/api/account/view-links`](#post-apiaccountview-links) | Make a view link to your account | browser session only, anyone signed in |
+| POST | [`/api/account/view-links/{link_id}/revoke`](#post-apiaccountview-linkslink_idrevoke) | Stop one of your view links | browser session only, anyone signed in |
 | POST | [`/api/bulk/account/sessions/revoke`](#post-apibulkaccountsessionsrevoke) | Sign out one of your devices, for many at once | browser session or API key, anyone signed in |
+| GET | [`/api/changes`](#get-apichanges) | Hear when what a page shows has changed | browser session only, anyone signed in |
 | GET | [`/api/language`](#get-apilanguage) | The UI's text | anyone |
 | POST | [`/api/logout`](#post-apilogout) | Sign out | browser session or API key, anyone signed in |
 | POST | [`/api/logs/events`](#post-apilogsevents) | Record what happened on the page | browser session or API key, anyone signed in |
@@ -461,6 +465,78 @@ Begin two-factor setup
 |---|---|---|---|---|
 | `secret` | string | yes |  |  |
 
+### GET /api/account/view-links
+
+Your view links
+
+|  |  |
+|---|---|
+| Who may call | browser session only, anyone signed in |
+| Errors | 401, 403, 429, 503 |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `links` | array of [`ViewLink`](#viewlink) | yes |  | Newest first, revoked and expired ones included for 30 days. |
+
+### POST /api/account/view-links
+
+Make a view link to your account
+
+A link that shows your account to whoever opens it, read-only, with no sign-in. It lasts 7 days and any number of visits unless you say otherwise. The path is shown only now.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, anyone signed in |
+| Errors | 400, 401, 403, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `expires_in_minutes` | integer or null | no | 0 to 525600 | 0 never expires. Default 10080 (7 days). |
+| `label` | string | no | at most 80 characters | What the link is for, shown in the list of links. At most 80 characters. |
+| `max_uses` | integer or null | no | 0 to 1000 | Visits the link allows: 1-1000, or 0 (the default) for unlimited. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `link` | [`ViewLink`](#viewlink) | yes |  |  |
+| `view_path` | string | yes |  | Path of the view link. Anyone holding it sees the account read-only: treat it like a password. Shown only now. |
+
+### POST /api/account/view-links/{link_id}/revoke
+
+Stop one of your view links
+
+The link stops working, and every view it has open ends.
+
+|  |  |
+|---|---|
+| Who may call | browser session only, anyone signed in |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `link_id` | path | string | yes | 1 to 64 characters | The link's id, from the list of the account's view links. |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ended` | integer | yes |  | Views it had open, now ended. |
+| `link` | [`ViewLink`](#viewlink) | yes |  |  |
+
 ### POST /api/bulk/account/sessions/revoke
 
 Sign out one of your devices, for many at once
@@ -485,6 +561,25 @@ Runs POST /api/account/sessions/{session_id}/revoke once per item: items holds e
 **Reply 200**: Success
 
 [`BulkReply`](#bulkreply).
+
+### GET /api/changes
+
+Hear when what a page shows has changed
+
+|  |  |
+|---|---|
+| Who may call | browser session only, anyone signed in |
+| Errors | 400, 401, 403, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `topics` | query | string | no |  | The topics this page watches, comma-separated: lower-case words like jobs or files, at most 32. |
+
+**Reply 200**: Success
+
+Text, as `text/event-stream`.
 
 ### GET /api/language
 
@@ -596,6 +691,7 @@ People with an active account, a page at a time: id and display name.
 | GET | [`/api/login/options`](#get-apiloginoptions) | What sign-in offers | anyone |
 | POST | [`/api/login/password`](#post-apiloginpassword) | Sign in with a password | anyone |
 | POST | [`/api/login/two-factor`](#post-apilogintwo-factor) | Finish a sign-in with a code | anyone |
+| POST | [`/api/view`](#post-apiview) | Open a view link | anyone |
 
 ### POST /api/login
 
@@ -668,6 +764,29 @@ Finish a sign-in with a code
 |---|---|---|---|---|
 | `challenge` | string | yes |  |  |
 | `code` | string | yes |  |  |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ok` | boolean | yes |  |  |
+
+### POST /api/view
+
+Open a view link
+
+Opens the account a view link shows, read-only, in this browser. Any session the browser held ends first. A view never asks for a two-factor code: it can change nothing.
+
+|  |  |
+|---|---|
+| Who may call | anyone |
+| Errors | 400, 403, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `credential` | string | yes |  |  |
 
 **Reply 200**: Success
 
@@ -1811,11 +1930,16 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 
 | Method | Path | Summary | Who may call |
 |---|---|---|---|
+| GET | [`/api/admin/mirrors`](#get-apiadminmirrors) | Mirrors between accounts | browser session or API key, admins |
+| POST | [`/api/admin/mirrors`](#post-apiadminmirrors) | Mirror one account's data into another | browser session or API key, admins |
+| POST | [`/api/admin/mirrors/{mirror_id}/delete`](#post-apiadminmirrorsmirror_iddelete) | End a mirror | browser session or API key, admins |
+| POST | [`/api/admin/mirrors/{mirror_id}/sync`](#post-apiadminmirrorsmirror_idsync) | Bring a mirror up to date now | browser session or API key, admins |
 | GET | [`/api/admin/theme-defaults`](#get-apiadmintheme-defaults) | Default themes | browser session or API key, admins |
 | POST | [`/api/admin/theme-defaults`](#post-apiadmintheme-defaults) | Replace the default themes | browser session or API key, admins |
 | GET | [`/api/admin/users`](#get-apiadminusers) | List users | browser session or API key, admins |
 | POST | [`/api/admin/users`](#post-apiadminusers) | Create an account | browser session or API key, admins |
 | POST | [`/api/admin/users/{user_id}/cancel-login-link`](#post-apiadminusersuser_idcancel-login-link) | Stop an account's login link working | browser session or API key, admins |
+| POST | [`/api/admin/users/{user_id}/copy-from`](#post-apiadminusersuser_idcopy-from) | Copy another account's data into this one | browser session or API key, admins |
 | POST | [`/api/admin/users/{user_id}/delete`](#post-apiadminusersuser_iddelete) | Delete an account | browser session or API key, admins |
 | POST | [`/api/admin/users/{user_id}/disabled`](#post-apiadminusersuser_iddisabled) | Disable or enable a user | browser session or API key, admins |
 | POST | [`/api/admin/users/{user_id}/expiry`](#post-apiadminusersuser_idexpiry) | Set when an account expires | browser session or API key, admins |
@@ -1827,6 +1951,9 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 | GET | [`/api/admin/users/{user_id}/sessions`](#get-apiadminusersuser_idsessions) | An account's signed-in devices | browser session or API key, admins |
 | POST | [`/api/admin/users/{user_id}/sessions/{session_id}/revoke`](#post-apiadminusersuser_idsessionssession_idrevoke) | Sign out one of an account's devices | browser session or API key, admins |
 | POST | [`/api/admin/users/{user_id}/theme`](#post-apiadminusersuser_idtheme) | Give an account a theme | browser session or API key, admins |
+| GET | [`/api/admin/users/{user_id}/view-links`](#get-apiadminusersuser_idview-links) | An account's view links | browser session or API key, admins |
+| POST | [`/api/admin/users/{user_id}/view-links`](#post-apiadminusersuser_idview-links) | Make a view link to an account | browser session or API key, admins |
+| POST | [`/api/admin/users/{user_id}/view-links/{link_id}/revoke`](#post-apiadminusersuser_idview-linkslink_idrevoke) | Stop an account's view link | browser session or API key, admins |
 | POST | [`/api/bulk/admin/users/cancel-login-link`](#post-apibulkadminuserscancel-login-link) | Stop an account's login link working, for many at once | browser session or API key, admins |
 | POST | [`/api/bulk/admin/users/delete`](#post-apibulkadminusersdelete) | Delete an account, for many at once | browser session or API key, admins |
 | POST | [`/api/bulk/admin/users/disabled`](#post-apibulkadminusersdisabled) | Disable or enable a user, for many at once | browser session or API key, admins |
@@ -1834,6 +1961,120 @@ Bring back a file you deleted, while it is still in the bin and your storage quo
 | POST | [`/api/bulk/admin/users/revoke-access`](#post-apibulkadminusersrevoke-access) | Revoke a user's access, for many at once | browser session or API key, admins |
 | POST | [`/api/bulk/admin/users/role`](#post-apibulkadminusersrole) | Change an account's role, for many at once | browser session or API key, admins |
 | POST | [`/api/bulk/admin/users/sessions/revoke`](#post-apibulkadminuserssessionsrevoke) | Sign out one of an account's devices, for many at once | browser session or API key, admins |
+
+### GET /api/admin/mirrors
+
+Mirrors between accounts
+
+Every mirror, or with user_id only those that account is on, with each one's last sync, its report and any error.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| MCP tool | [`admin_list_mirrors`](mcp.md#admin_list_mirrors) |
+| Errors | 400, 401, 403, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `user_id` | query | integer | no | at least 0 | Only the mirrors this account is on, either side. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `mirrors` | array of [`Mirror`](#mirror) | yes |  |  |
+
+### POST /api/admin/mirrors
+
+Mirror one account's data into another
+
+Copies what from_user_id makes in the app to to_user_id, and keeps the copies current: new records, changes and deletes follow within about a minute. two_way mirrors to_user_id's back as well; when a record changed on both sides, the later change wins. Records that arrived through a mirror are never mirrored onward. The parts are copy-from's (themes and shortcuts are not mirrored); the refusals are copy-from's, plus 409 when the two accounts already have a mirror. The first sync runs now, and the reply carries its report.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| MCP tool | [`admin_create_mirror`](mcp.md#admin_create_mirror) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `from_user_id` | integer | yes | at least 1 | The account whose data is mirrored. |
+| `on_name_clash` | string | no | one of `suffix`, `merge`, `skip` | A record whose name the other account already has: suffix (the default) copies it with " (from <name>)" added; skip leaves it out. merge is suffix here. |
+| `to_user_id` | integer | yes | at least 1 | The account that receives the copies. |
+| `two_way` | boolean | no |  | Mirror to_user_id's data back to from_user_id too. When a record changed on both sides, the later change wins. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `mirror` | [`Mirror`](#mirror) or null | yes |  |  |
+
+### POST /api/admin/mirrors/{mirror_id}/delete
+
+End a mirror
+
+The mirror stops. Its copies stay, as ordinary records of the account they are in, unless remove_copies is true.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| MCP tool | [`admin_delete_mirror`](mcp.md#admin_delete_mirror) |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `mirror_id` | path | integer | yes | at least 1 | The mirror's id, from GET /api/admin/mirrors (admin_list_mirrors over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `remove_copies` | boolean | no |  | Delete the copies the mirror made too. Without it they stay, as ordinary records of the account they are in. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ok` | boolean | yes |  |  |
+| `removed` | integer | yes |  | Copies deleted (remove_copies). |
+
+### POST /api/admin/mirrors/{mirror_id}/sync
+
+Bring a mirror up to date now
+
+Runs the mirror's sync now and answers with it; the sync also runs on its own every 30 seconds or so.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| MCP tool | [`admin_sync_mirror`](mcp.md#admin_sync_mirror) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `mirror_id` | path | integer | yes | at least 1 | The mirror's id, from GET /api/admin/mirrors (admin_list_mirrors over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `mirror` | [`Mirror`](#mirror) or null | yes |  |  |
 
 ### GET /api/admin/theme-defaults
 
@@ -1977,6 +2218,41 @@ Void an account's live login link without making a new one: a link that went som
 |---|---|---|---|---|
 | `ok` | boolean | yes |  |  |
 | `removed` | integer | yes |  | Links removed: 0 or 1. |
+
+### POST /api/admin/users/{user_id}/copy-from
+
+Copy another account's data into this one
+
+Copies what from_user_id made in the app (its themes and shortcuts, its files, and the app's own records) to user_id, as new records, in one step: all of it or none. Sessions, API keys, login and invite links, webhooks, the password, the PIN and two-factor are never copied. Themes and shortcuts are copied only to an account with none of its own. 409 when either account is the owner, an owner seat or a service account; the owner rule applies to both accounts. dry_run says what would be copied and writes nothing.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| MCP tool | [`admin_copy_user_data`](mcp.md#admin_copy_user_data) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `user_id` | path | integer | yes | at least 1 | The account's id, from GET /api/admin/users (admin_list_users over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `dry_run` | boolean | no |  | Say what would be copied, and write nothing. |
+| `from_user_id` | integer | yes | at least 1 | The account whose data is copied. user_id, in the path, receives the copy. |
+| `on_name_clash` | string | no | one of `suffix`, `merge`, `skip` | A record whose name the target already has: suffix (the default) copies it with " (from <source's name>)" added; merge puts its items into the target's record of that name where the part supports it, and is suffix elsewhere; skip leaves it out. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `dry_run` | boolean | yes |  |  |
+| `not_copied` | array of [`UserDataNotCopied`](#userdatanotcopied) | yes |  | The kinds of record this app never copies, and why: records shared between people. |
+| `parts` | array of [`UserDataPart`](#userdatapart) | yes |  | What each part copied, in the order the app registered them. |
 
 ### POST /api/admin/users/{user_id}/delete
 
@@ -2322,6 +2598,96 @@ Put one theme (the Theme schema) on another account and make it the one it uses.
 |---|---|---|---|---|
 | `ok` | boolean | yes |  |  |
 | `theme_id` | string | yes |  | The theme the account now uses. |
+
+### GET /api/admin/users/{user_id}/view-links
+
+An account's view links
+
+The account's view links, newest first, with what each allows and whether it still opens the account. Revoked and expired ones stay listed for 30 days.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| MCP tool | [`admin_list_view_links`](mcp.md#admin_list_view_links) |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `user_id` | path | integer | yes | at least 1 | The account's id, from GET /api/admin/users (admin_list_users over MCP). |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `links` | array of [`ViewLink`](#viewlink) | yes |  | Newest first, revoked and expired ones included for 30 days. |
+
+### POST /api/admin/users/{user_id}/view-links
+
+Make a view link to an account
+
+A link that shows the account to whoever opens it, read-only, with no sign-in: what the person sees, minus their sign-in settings. It lasts 7 days and any number of visits unless you say otherwise. The owner rule applies; an owner seat and a service account have none. The path is shown only now.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| MCP tool | [`admin_create_view_link`](mcp.md#admin_create_view_link) |
+| Errors | 400, 401, 403, 404, 409, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `user_id` | path | integer | yes | at least 1 | The account's id, from GET /api/admin/users (admin_list_users over MCP). |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+| `expires_in_minutes` | integer or null | no | 0 to 525600 | 0 never expires. Default 10080 (7 days). |
+| `label` | string | no | at most 80 characters | What the link is for, shown in the list of links. At most 80 characters. |
+| `max_uses` | integer or null | no | 0 to 1000 | Visits the link allows: 1-1000, or 0 (the default) for unlimited. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `link` | [`ViewLink`](#viewlink) | yes |  |  |
+| `view_path` | string | yes |  | Path of the view link. Anyone holding it sees the account read-only: treat it like a password. Shown only now. |
+
+### POST /api/admin/users/{user_id}/view-links/{link_id}/revoke
+
+Stop an account's view link
+
+The link stops working, and every view it has open ends. The owner rule applies.
+
+|  |  |
+|---|---|
+| Who may call | browser session or API key, admins |
+| MCP tool | [`admin_revoke_view_link`](mcp.md#admin_revoke_view_link) |
+| Errors | 400, 401, 403, 404, 429, 503 |
+
+**Parameters**
+
+| Name | In | Type | Required | Limits | Description |
+|---|---|---|---|---|---|
+| `user_id` | path | integer | yes | at least 1 | The account's id, from GET /api/admin/users (admin_list_users over MCP). |
+| `link_id` | path | string | yes | 1 to 64 characters | The link's id, from the list of the account's view links. |
+
+**Request body**
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `csrf_token` | string | no |  | From GET /api/me. Browser sessions only. |
+
+**Reply 200**: Success
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `ended` | integer | yes |  | Views it had open, now ended. |
+| `link` | [`ViewLink`](#viewlink) | yes |  |  |
 
 ### POST /api/bulk/admin/users/cancel-login-link
 
@@ -4909,7 +5275,7 @@ One of these:
 | `api_keys_enabled` | boolean | yes |  |  |
 | `auth` | string | yes |  |  |
 | `authenticated` | boolean | yes |  |  |
-| `capabilities` | array of string | yes |  | The optional parts of that contract this app has on now: viewer_role, account_expiry, key_minting, invite_links, key_sign_in, service_accounts, key_grants, error_codes, key_rotation, admin_sessions, owner_sign_in, user_theme, instances. |
+| `capabilities` | array of string | yes |  | The optional parts of that contract this app has on now: viewer_role, account_expiry, key_minting, invite_links, key_sign_in, service_accounts, key_grants, error_codes, key_rotation, admin_sessions, owner_sign_in, user_theme, instances, instance_admin_sign_in, user_data_copy, view_links, user_data_mirror. |
 | `contract` | integer | yes |  | Which version of the portal contract this app speaks: the Portal contract section of the webserver skills' SKILL.md. |
 | `csrf_token` | string | no |  | Browser sessions only. |
 | `description` | string | yes |  | app.description. Empty when there is none. |
@@ -4952,6 +5318,9 @@ One of these:
 | `two_factor_enabled` | boolean | yes |  |  |
 | `username` | string | yes |  |  |
 | `version` | string | yes |  | The running build. dev when none was stamped. |
+| `viewing` | object or null | no |  | Only for a browser opened through a view link: this account is being shown read-only to whoever holds the link. |
+| `viewing.label` | string | yes |  |  |
+| `viewing.link_id` | string | yes |  |  |
 | `webhooks_enabled` | boolean | yes |  | webhooks.enabled: whether webhooks are sent. |
 
 ### MeKey
@@ -4971,6 +5340,33 @@ One of these:
 |---|---|---|---|---|
 | `display_name` | string | yes |  |  |
 | `id` | integer | yes |  |  |
+
+### Mirror
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |  |
+| `created_by` | integer | yes |  |  |
+| `from_user_id` | integer | yes |  |  |
+| `id` | integer | yes |  |  |
+| `last_error` | string | yes |  |  |
+| `last_report` | array of [`MirrorPart`](#mirrorpart) | yes |  |  |
+| `last_sync_at` | string (date-time) or null | yes |  |  |
+| `not_mirrored` | array of [`UserDataNotCopied`](#userdatanotcopied) | yes |  |  |
+| `on_name_clash` | string | yes |  |  |
+| `to_user_id` | integer | yes |  |  |
+| `two_way` | boolean | yes |  |  |
+
+### MirrorPart
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `conflicts` | integer | yes |  | Two-way: records changed on both sides; the later change won. |
+| `copied` | integer | yes |  | New records copied to the other side. |
+| `deleted` | integer | yes |  | Copies deleted because their record was. |
+| `name` | string | yes |  |  |
+| `skipped` | integer | yes |  | Records left out: a name clash under skip, or one the part could not copy now. |
+| `updated` | integer | yes |  | Copies brought up to date. |
 
 ### NewAPIKey
 
@@ -5202,6 +5598,39 @@ One of these:
 | `role` | string | yes | one of `instance_admin`, `admin`, `user`, `viewer` |  |
 | `two_factor` | boolean | yes |  |  |
 | `username` | string | yes |  | Empty until a password is set. |
+
+### UserDataNotCopied
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `name` | string | yes |  |  |
+| `reason` | string | yes |  |  |
+
+### UserDataPart
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `clashes` | array of string | yes |  | The source's names the target already had, at most 50; the counts cover the rest. |
+| `copied` | integer | yes |  | Records copied as new ones. |
+| `merged` | integer | yes |  | Records whose items went into the target's record of the same name (on_name_clash merge). |
+| `name` | string | yes |  | The part: a kind of record, as the app registered it. |
+| `skipped` | integer | yes |  | Records not copied: a name clash under skip, or what the target already had of its own. |
+
+### ViewLink
+
+| Field | Type | Required | Limits | Description |
+|---|---|---|---|---|
+| `created_at` | string (date-time) | yes |  |  |
+| `created_by` | integer | yes |  | Who made it: the account itself, or an admin. |
+| `expires_at` | string (date-time) or null | yes |  | null when it never expires. |
+| `id` | string | yes |  |  |
+| `label` | string | yes |  |  |
+| `last_used_at` | string (date-time) or null | yes |  |  |
+| `live` | boolean | yes |  | Whether it still opens the account: not revoked, expired or used up. |
+| `max_uses` | integer | yes |  | Visits it allows. 0 when unlimited. |
+| `revoked_at` | string (date-time) or null | yes |  |  |
+| `user_id` | integer | yes |  |  |
+| `uses` | integer | yes |  | Visits so far. |
 
 ### Webhook
 

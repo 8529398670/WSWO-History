@@ -41,6 +41,11 @@ def with_login_url(call: Call, body: Any, serve: Callable[[Any, Any], Any]) -> d
     return with_full_url(call, serve(call.request, body), "login_path", "login_url")
 
 
+def with_view_url(call: Call, body: Any, serve: Callable[[Any, Any], Any]) -> dict[str, Any]:
+    """with_login_url for a view link: view_url beside view_path."""
+    return with_full_url(call, serve(call.request, body), "view_path", "view_url")
+
+
 def two_factor_on(cfg: Config) -> bool:
     return cfg.two_factor_enabled
 

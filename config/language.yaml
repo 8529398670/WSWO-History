@@ -18,6 +18,12 @@ app:
   # Shown to an account with the viewer role, above every screen.
   view_only_badge: "View only"
   view_only_body: "You can look at everything here, but not change anything."
+  # Shown instead of the two lines above while someone opens an account through
+  # a view link. {name} is the account, {label} the link's label if it has one.
+  viewing_badge: "Viewing"
+  viewing_body: "Viewing {name}'s account (read only)"
+  viewing_label: "Link: {label}"
+  viewing_stop_button: "Stop viewing"
 
 # The sidebar, one entry per signed-in screen. menu labels the header's
 # button that opens/collapses it.
@@ -339,6 +345,99 @@ login_links:
   my_cancel_confirm: "Stop your login link working? Devices already signed in stay signed in."
   my_cancelled_toast: "Your login link has stopped working."
 
+# What a view link opens (/view/...). Nothing is spent until the button is pressed.
+view_confirm:
+  heading: "View an account"
+  body: "This is a view link. It shows one account, read only, and nothing can be changed through it. It may work only a set number of times, so open it on the device you mean to use."
+  # {name} is replaced with the account currently signed in.
+  switch_warning: "You are signed in as {name}. Opening this view signs you out of your own account. Sign in again afterwards to get back."
+  button: "Open view"
+
+# View links on the Account screen and, for an admin, under the Users table
+# (static/js/view_links.js). {name} is an account's display name, {count},
+# {used}, {max} are numbers, {date} a date.
+view_links:
+  heading: "View links"
+  description: "Let someone look at this account without signing in. Whoever holds a view link sees everything here, read only, and can change nothing. A link can be stopped at any time."
+  user_heading: "View links for {name}"
+  empty: "No view links yet."
+  table_label: "Label"
+  table_uses: "Used"
+  table_expires: "Expires"
+  table_status: "Status"
+  table_last_used: "Last used"
+  table_actions: "Actions"
+  no_label: "No label"
+  never_used: "Never"
+  uses_of: "{used} of {max}"
+  uses_no_limit: "{used}, no limit"
+  never_expires: "Never"
+  status_live: "Live"
+  status_revoked: "Revoked"
+  status_ended: "Ended"
+  make_button: "Make a view link"
+  make_heading: "Make a view link"
+  make_submit: "Make link"
+  label_label: "Label"
+  label_help: "Optional. Says who the link is for."
+  uses_label: "Number of uses"
+  uses_help: "Leave empty for no limit. At most 1000."
+  expires_label: "Expires"
+  expires_help: "Default is 7 days."
+  expires_default: "In 7 days"
+  expires_1h: "In 1 hour"
+  expires_1d: "In 1 day"
+  expires_30d: "In 30 days"
+  expires_never: "Never"
+  link_notice: "Open this to see the account, read only. It is shown only now, so copy it before closing."
+  copy_button: "Copy"
+  revoke_button: "Revoke"
+  # Empty this string to stop asking for confirmation.
+  revoke_confirm: "Stop this view link working? People already viewing keep their view until it ends."
+  revoked_toast: "The view link has stopped working."
+
+# Mirrors on an admin's Users screen: one account's data kept copied into
+# another's (static/js/mirrors.js). {name} is an account's display name,
+# {time} a date and time.
+mirrors:
+  heading: "Mirrors for {name}"
+  description: "A mirror keeps one account's data copied into another account. Sync copies new and changed items across; a two-way mirror copies both ways."
+  empty: "This account is not on any mirror."
+  direction_to: "{name} to {other}"
+  direction_from: "{other} to {name}"
+  two_way_badge: "Two-way"
+  clash_suffix: "Name clash: add a suffix"
+  clash_skip: "Name clash: skip"
+  never_synced: "Never synced"
+  last_sync: "Last sync {time}"
+  unknown_account: "Account {id}"
+  # {name} is the kind of data, then what was done to it.
+  report_line: "{name}: {copied} copied, {updated} updated, {deleted} deleted, {conflicts} conflicts, {skipped} skipped"
+  not_mirrored_heading: "Not mirrored"
+  not_mirrored_line: "{name}: {reason}"
+  error_label: "Last error: {error}"
+  sync_button: "Sync now"
+  synced_toast: "Mirror synced."
+  delete_button: "Delete"
+  delete_heading: "Delete this mirror"
+  delete_submit: "Delete"
+  delete_help: "Items already copied stay where they are unless you tick the box."
+  remove_copies_label: "Also remove the copies the mirror made"
+  deleted_toast: "Mirror deleted."
+  deleted_removed_toast: "Mirror deleted. {count} copies removed."
+  create_heading: "Add a mirror"
+  create_button: "Add a mirror"
+  create_submit: "Add mirror"
+  other_label: "Other account"
+  direction_label: "Direction"
+  direction_to_option: "Copy from this account to the other"
+  direction_from_option: "Copy from the other account to this one"
+  two_way_label: "Two-way: keep both accounts in step"
+  clash_label: "When a name is already taken"
+  clash_suffix_option: "Add a suffix to the new copy"
+  clash_skip_option: "Skip it"
+  created_toast: "Mirror added."
+
 # What an invite link opens (/join/...). Nothing is created until a button
 # is pressed. {label} is the link's label, {name} the name typed or picked.
 join:
@@ -448,6 +547,8 @@ admin:
   empty: "No one to show."
   search_label: "Search by name or username"
   sessions_button: "Sessions"
+  view_links_button: "View links"
+  mirrors_button: "Mirrors"
   heading: "Admin"
   description: "Create an account by minting a login link and send it to the person. It works once unless you choose otherwise."
   create_heading: "Add someone"

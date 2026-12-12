@@ -16,7 +16,8 @@ const Streaming = {
 
   async init( me ) {
     // The archive and its keys are each instance's own: control has none.
-    const runsInstance = me.is_owner || me.account_role === "instance_admin";
+    // A view link or a viewer only looks, so neither gets the keys screen.
+    const runsInstance = ( me.is_owner || me.account_role === "instance_admin" ) && me.role !== "viewer" && !me.viewing;
     if ( !runsInstance || me.scope === "c" ) return;
     Dom.show( Dom.get( "streaming-panel" ) , true );
     window.addEventListener( "nav" , () => {

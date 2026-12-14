@@ -6,6 +6,10 @@ rem The Windows twin of scripts/login.sh.
 rem
 rem   scripts\login.bat               the owner (user 1)
 rem   scripts\login.bat 3             user 3
+rem   scripts\login.bat --new "Grace" a new account for Grace (a normal user)
+rem                                   and its link; add --admin or --viewer
+rem                                   for that role instead
+rem   scripts\login.bat --list        every account: id, name, role, status
 rem   scripts\login.bat 3 --uses 5    a link that works up to 5 times
 rem   scripts\login.bat --uses unlimited --expires 7d
 rem                                   any number of times, for 7 days
@@ -35,6 +39,10 @@ cd /d "%~dp0.."
 
 
 set "USER_ID=1"
+set "USER_GIVEN=false"
+set "NEW_NAME="
+set "ROLE=user"
+set "LIST=false"
 set "MODE=auto"
 set "START=true"
 set "BACKGROUND=false"
@@ -45,14 +53,28 @@ if /i "%~1"=="--docker" (set "MODE=docker" & shift & goto args)
 if /i "%~1"=="--local" (set "MODE=local" & shift & goto args)
 if /i "%~1"=="--no-start" (set "START=false" & shift & goto args)
 if /i "%~1"=="--background" (set "BACKGROUND=true" & shift & goto args)
+if /i "%~1"=="--list" (set "LIST=true" & shift & goto args)
+if /i "%~1"=="--admin" (set "ROLE=admin" & shift & goto args)
+if /i "%~1"=="--viewer" (set "ROLE=viewer" & shift & goto args)
+if /i "%~1"=="--new" goto new_name
 if /i "%~1"=="--uses" goto link_flag
 if /i "%~1"=="--expires" goto link_flag
 echo %~1| findstr /r "^[0-9][0-9]*$" >nul
 if errorlevel 1 (
-  echo ERROR: expected a numeric user id, --uses, --expires, --docker, --local, --no-start or --background; got "%~1".
+  echo ERROR: expected a numeric user id, --new, --admin, --viewer, --list, --uses, --expires, --docker, --local, --no-start or --background; got "%~1".
   exit /b 1
 )
 set "USER_ID=%~1"
+set "USER_GIVEN=true"
+shift
+goto args
+:new_name
+if "%~2"=="" (
+  echo ERROR: --new needs the person's name, e.g. --new "Grace".
+  exit /b 1
+)
+set "NEW_NAME=%~2"
+shift
 shift
 goto args
 :link_flag
@@ -65,6 +87,22 @@ shift
 shift
 goto args
 :args_done
+
+rem What to ask the app's manage command for: a fresh link for an account that
+rem exists, a new account with its first link, or the list of accounts.
+if "%ROLE%"=="user" goto role_ok
+if defined NEW_NAME goto role_ok
+echo ERROR: --admin and --viewer go with --new "Name": an existing account keeps its role.
+exit /b 1
+:role_ok
+if not defined NEW_NAME goto name_ok
+if not "%USER_GIVEN%"=="true" goto name_ok
+echo ERROR: give a user id for an existing account, or --new "Name" for a new one, not both.
+exit /b 1
+:name_ok
+set "MANAGE_ARGS=reissue-login --user-id %USER_ID%%LINK_FLAGS%"
+if defined NEW_NAME set MANAGE_ARGS=create-login --name "%NEW_NAME%" --role %ROLE%%LINK_FLAGS%
+if "%LIST%"=="true" (set "MANAGE_ARGS=list-users" & set "START=false")
 
 set "PYTHON=%CD%\.venv\Scripts\python.exe"
 if exist "%PYTHON%" goto have_venv
@@ -119,10 +157,10 @@ setlocal EnableDelayedExpansion
 echo(Docker container !docker_container!, served at !docker_url!
 endlocal
 echo.
-docker exec %docker_container% python -m app manage reissue-login --user-id %USER_ID%%LINK_FLAGS%
+docker exec %docker_container% python -m app manage %MANAGE_ARGS%
 if not errorlevel 1 exit /b 0
 echo.
-echo Accounts in the container: docker exec %docker_container% python -m app manage list-users
+echo Accounts in the container: scripts\login.bat --docker --list
 exit /b 1
 
 :local
@@ -136,6 +174,17 @@ call :issue_link
 exit /b %errorlevel%
 
 :not_running
+if not "%LIST%"=="true" goto not_listing
+if exist "%database%" goto list_offline
+echo ERROR: there is no database yet at %database%: start the server with scripts\run.bat.
+exit /b 1
+:list_offline
+echo No server is running for this checkout; reading its database.
+echo   database %database%
+echo.
+call :issue_link
+exit /b %errorlevel%
+:not_listing
 if "%START%"=="true" goto start_server
 if exist "%database%" goto offline
 echo ERROR: there is no database yet at %database%.
@@ -214,8 +263,8 @@ exit /b %errorlevel%
 
 rem ---------------------------------------------------------------------------
 :issue_link
-"%PYTHON%" -m app manage reissue-login --user-id %USER_ID%%LINK_FLAGS%
+"%PYTHON%" -m app manage %MANAGE_ARGS%
 if not errorlevel 1 exit /b 0
 echo.
-echo Accounts in this database: scripts\run.bat manage list-users
+echo Accounts in this database: scripts\login.bat --list
 exit /b 1

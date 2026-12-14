@@ -16,12 +16,12 @@ from app.core import config
 
 def run() -> None:
     """Raises unless the local server answers /api/health with 200."""
-    file, _, _ = config.current()
+    file , _ , _ = config.current()
     # An empty ProxyHandler: urllib otherwise honours HTTP_PROXY and friends
     # from the environment, and a health probe of 127.0.0.1 must never be
     # sent anywhere else.
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    opener = urllib.request.build_opener( urllib.request.ProxyHandler( {} ) )
     url = f"http://127.0.0.1:{file.server.port}/api/health"
-    with opener.open(url, timeout=2) as response:
+    with opener.open( url , timeout=2 ) as response:
         if response.status != 200:
-            raise RuntimeError(f"health endpoint answered {response.status}")
+            raise RuntimeError( f"health endpoint answered {response.status}" )

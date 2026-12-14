@@ -22,7 +22,7 @@ from a new module in this package (mcp_tools_<feature>.py).
 """
 from __future__ import annotations
 
-from typing import Any, Callable
+from typing import Any , Callable
 
 import msgspec
 
@@ -31,52 +31,52 @@ from starlette.requests import Request
 from app.apidocs import ADMIN
 from app.core.config import Config
 from app.core.config import FILE_CHUNK_BYTES
-from app.mcp.registry import Registry, Tool
-from app.mcp.registry import Call, Refusal
+from app.mcp.registry import Registry , Tool
+from app.mcp.registry import Call , Refusal
 
 
-def files_on(cfg: Config) -> bool:
+def files_on( cfg: Config ) -> bool:
     return cfg.files.enabled
 
 
-def file_url(call: Call, path: str) -> str:
+def file_url( call: Call , path: str ) -> str:
     """Where a file route is, from the address this agent reached /mcp at: the
     bytes of a file go there over plain HTTP with the same key, never through
     an MCP message (clients cap those well below a file's size)."""
-    return str(call.request.base_url).rstrip("/") + path
+    return str( call.request.base_url ).rstrip( "/" ) + path
 
 
-def files_start_upload(call: Call, body: Any, serve: Callable[[Any, Any], Any]) -> dict[str, Any]:
+def files_start_upload( call: Call , body: Any , serve: Callable[ [ Any , Any ] , Any ] ) -> dict[ str , Any ]:
     """The route's answer, with where each piece goes and a shell recipe that
     sends them all."""
-    row = msgspec.to_builtins(serve(call.request, body))
-    chunk_url = file_url(call, f"/api/files/{row['id']}/chunks/{{index}}")
-    base = file_url(call, f"/api/files/{row['id']}/chunks/")
+    row = msgspec.to_builtins( serve( call.request , body ) )
+    chunk_url = file_url( call , f"/api/files/{row['id']}/chunks/{{index}}" )
+    base = file_url( call , f"/api/files/{row['id']}/chunks/" )
     curl = (
         f"for ((i = 0; i < {row['chunks']}; i++)); do dd if=FILE bs={FILE_CHUNK_BYTES} skip=$i count=1 2>/dev/null | "
         f"curl -sf -o /dev/null -H \"Authorization: Bearer $KEY\" -H 'Content-Type: application/octet-stream' --data-binary @- \"{base}$i\"; done"
     )
-    return {**row, "chunk_url": chunk_url, "finish_tool": "files_finish_upload", "curl": curl}
+    return { **row , "chunk_url": chunk_url , "finish_tool": "files_finish_upload" , "curl": curl }
 
 
-def files_download_url(call: Call, body: Any, serve: Callable[[Any, Any], Any]) -> dict[str, Any]:
+def files_download_url( call: Call , body: Any , serve: Callable[ [ Any , Any ] , Any ] ) -> dict[ str , Any ]:
     """Where to GET a file, for the download route, whose bytes cannot come
     through MCP."""
     from app.routes import files
 
-    row = files.get_my_file.__declared__.serve(call.request, body)
+    row = files.get_my_file.__declared__.serve( call.request , body )
     if row.state != files.models.READY:
-        raise Refusal("that file has not finished uploading")
-    return {"id": body.file_id, "name": row.name, "size": row.size, "url": file_url(call, f"/api/files/{body.file_id}/download")}
+        raise Refusal( "that file has not finished uploading" )
+    return { "id": body.file_id , "name": row.name , "size": row.size , "url": file_url( call , f"/api/files/{body.file_id}/download" ) }
 
 
-def instructions(request: Request) -> str:
+def instructions( request: Request ) -> str:
     """What initialize tells the model before any tool (spec MCP-18): the tools
     are the HTTP API, and when one call at a time is not enough, mint_api_key
     gives the agent a short-lived key to call that API itself, from a script or
     a VM. The addresses are the ones this client reached, so they work wherever
     the app is served."""
-    base = str(request.base_url).rstrip("/")
+    base = str( request.base_url ).rstrip( "/" )
     text = (
         "These tools are this app's HTTP API, one route each, run with your key's role. "
         "For bulk work (many calls), large data, or a route with no tool, call mint_api_key: it returns a short-lived "
@@ -96,15 +96,15 @@ def build_registry() -> Registry:
     from app.routes import declared_routes
 
     registry = Registry()
-    declared = [route for route in declared_routes() if route.tool is not None]
-    for route in sorted(declared, key=lambda route: route.tool["name"]):
-        keys = dict(route.tool)
-        admin_only = keys.pop("admin_only", route.op.role == ADMIN)
-        title = keys.pop("mcp_title", "") or (route.op.summary + " (admin)" if admin_only else route.op.summary)
-        note = keys.pop("mcp_note", "")
-        description = keys.pop("mcp_description", "") or " ".join(part for part in (route.op.description, note) if part)
+    declared = [ route for route in declared_routes() if route.tool is not None ]
+    for route in sorted( declared , key=lambda route: route.tool[ "name" ] ):
+        keys = dict( route.tool )
+        admin_only = keys.pop( "admin_only" , route.op.role == ADMIN )
+        title = keys.pop( "mcp_title" , "" ) or ( route.op.summary + " (admin)" if admin_only else route.op.summary )
+        note = keys.pop( "mcp_note" , "" )
+        description = keys.pop( "mcp_description" , "" ) or " ".join( part for part in ( route.op.description , note ) if part )
         if not title or not description:
-            raise TypeError(f"{route.method} {route.path}: tool {keys['name']} needs a summary (or mcp_title) and a description, mcp_note or mcp_description")
+            raise TypeError( f"{route.method} {route.path}: tool {keys['name']} needs a summary (or mcp_title) and a description, mcp_note or mcp_description" )
         make = Tool.for_bulk if route.bulk_of is not None else Tool.for_route
-        registry.register(make(route.endpoint, title=title, description=description, admin_only=admin_only, **keys))
+        registry.register( make( route.endpoint , title=title , description=description , admin_only=admin_only , **keys ) )
     return registry

@@ -17,6 +17,11 @@ CONFIG_FILE="$( pwd )/config/config.yaml"
 SECRET_FILE="$( pwd )/config/secret.key"
 DOCKERFILE="docker/Dockerfile"
 
+# How the app is run inside the container, for `docker exec`: so a script that
+# talks to a running container (docker/login.sh) reads the same in every
+# webserver template.
+APP_IN_CONTAINER=( python -m app )
+
 # The container sees them here (app/core/layout_container.py): config.yaml
 # writable, so the owner's Settings screen can save it; secret.key read-only.
 CONTAINER_CONFIG="/app/config/config.yaml"

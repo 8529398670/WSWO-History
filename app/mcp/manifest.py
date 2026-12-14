@@ -22,30 +22,30 @@ DESCRIPTION = (
 )
 
 
-def http_only(spec: dict[str, Any]) -> list[dict[str, str]]:
+def http_only( spec: dict[ str , Any ] ) -> list[ dict[ str , str ] ]:
     """The operations with an x-mcp-http reason, as "METHOD /path"."""
     found = []
-    for path, item in spec.get("paths", {}).items():
-        for method, operation in item.items():
-            if method.startswith("x-") or not isinstance(operation, dict):
+    for path , item in spec.get( "paths" , {} ).items():
+        for method , operation in item.items():
+            if method.startswith( "x-" ) or not isinstance( operation , dict ):
                 continue
-            reason = operation.get("x-mcp-http")
+            reason = operation.get( "x-mcp-http" )
             if reason:
-                found.append({"reason": reason, "route": f"{method.upper()} {path}"})
-    return sorted(found, key=lambda entry: entry["route"])
+                found.append( { "reason": reason , "route": f"{method.upper()} {path}" } )
+    return sorted( found , key=lambda entry: entry[ "route" ] )
 
 
-def build(registry: Registry, spec: dict[str, Any] | None) -> str:
+def build( registry: Registry , spec: dict[ str , Any ] | None ) -> str:
     """The file's text: two-space JSON with sorted keys, the shape the Go
     template writes too. spec is api.json, as app.apidocs.build makes it."""
-    tools = [{**tool.listing(), "adminOnly": tool.admin_only, "route": tool.route_name()} for tool in registry.tools()]
+    tools = [ { **tool.listing() , "adminOnly": tool.admin_only , "route": tool.route_name() } for tool in registry.tools() ]
     document = {
-        "auth": "Authorization: Bearer <API key>",
-        "description": DESCRIPTION,
-        "endpoint": "/mcp",
-        "http_only": http_only(spec or {}),
-        "protocolVersions": list(SUPPORTED_VERSIONS),
-        "tools": tools,
-        "transport": "Streamable HTTP, stateless: one JSON-RPC message per POST, a JSON reply",
+        "auth": "Authorization: Bearer <API key>" ,
+        "description": DESCRIPTION ,
+        "endpoint": "/mcp" ,
+        "http_only": http_only( spec or {} ) ,
+        "protocolVersions": list( SUPPORTED_VERSIONS ) ,
+        "tools": tools ,
+        "transport": "Streamable HTTP, stateless: one JSON-RPC message per POST, a JSON reply" ,
     }
-    return json.dumps(document, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    return json.dumps( document , indent=2 , ensure_ascii=False , sort_keys=True ) + "\n"

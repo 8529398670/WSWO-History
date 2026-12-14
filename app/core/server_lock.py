@@ -24,42 +24,42 @@ except ImportError:  # Windows
     import msvcrt
 
 
-def _try_lock(descriptor: int) -> bool:
+def _try_lock( descriptor: int ) -> bool:
     try:
         if fcntl is not None:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock( descriptor , fcntl.LOCK_EX | fcntl.LOCK_NB )
         else:
-            msvcrt.locking(descriptor, msvcrt.LK_NBLCK, 1)
+            msvcrt.locking( descriptor , msvcrt.LK_NBLCK , 1 )
     except OSError:
         return False
     return True
 
 
 class ServerLock:
-    def __init__(self, descriptor: int) -> None:
+    def __init__( self , descriptor: int ) -> None:
         self._descriptor = descriptor
 
-    def release(self) -> None:
-        os.close(self._descriptor)
+    def release( self ) -> None:
+        os.close( self._descriptor )
 
 
-def acquire(path: Path, timeout_seconds: float = 0) -> ServerLock | None:
+def acquire( path: Path , timeout_seconds: float = 0 ) -> ServerLock | None:
     """Take the lock, waiting up to timeout_seconds, or None if something else
     holds it. A restart needs the wait: the old process can take a moment to
     finish going down."""
-    descriptor = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
+    descriptor = os.open( path , os.O_RDWR | os.O_CREAT , 0o600 )
     deadline = time.monotonic() + timeout_seconds
-    while not _try_lock(descriptor):
+    while not _try_lock( descriptor ):
         if time.monotonic() >= deadline:
-            os.close(descriptor)
+            os.close( descriptor )
             return None
-        time.sleep(0.1)
-    return ServerLock(descriptor)
+        time.sleep( 0.1 )
+    return ServerLock( descriptor )
 
 
-def held(path: Path) -> bool:
+def held( path: Path ) -> bool:
     """Whether a server is running right now."""
-    lock = acquire(path)
+    lock = acquire( path )
     if lock is None:
         return True
     lock.release()

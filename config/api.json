@@ -368,6 +368,11 @@
               "conflict",
               "rate_limited",
               "forbidden",
+              "bad_bundle",
+              "format_unsupported",
+              "app_mismatch",
+              "unknown_part",
+              "too_large",
               "maintenance"
             ],
             "type": "string"
@@ -858,7 +863,7 @@
             "type": "boolean"
           },
           "capabilities": {
-            "description": "The optional parts of that contract this app has on now: viewer_role, account_expiry, key_minting, invite_links, key_sign_in, service_accounts, key_grants, error_codes, key_rotation, admin_sessions, owner_sign_in, user_theme, instances, instance_admin_sign_in, user_data_copy, view_links, user_data_mirror.",
+            "description": "The optional parts of that contract this app has on now: viewer_role, account_expiry, key_minting, invite_links, key_sign_in, service_accounts, key_grants, error_codes, key_rotation, admin_sessions, owner_sign_in, user_theme, instances, instance_admin_sign_in, user_data_copy, view_links, user_data_mirror, account_transfer, account_move.",
             "items": {
               "type": "string"
             },
@@ -2194,6 +2199,41 @@
           "services",
           "show",
           "title"
+        ],
+        "type": "object"
+      },
+      "TransferPart": {
+        "properties": {
+          "clashes": {
+            "description": "The bundle's names the account already had, at most 50; the counts cover the rest.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "imported": {
+            "description": "Records imported as new ones.",
+            "type": "integer"
+          },
+          "merged": {
+            "description": "Records whose items went into the account's record of the same name (on_name_clash merge).",
+            "type": "integer"
+          },
+          "name": {
+            "description": "The part: a kind of record, as the app registered it.",
+            "type": "string"
+          },
+          "skipped": {
+            "description": "Records not imported: a name clash under skip, what the account already had of its own, or a file whose bytes the bundle does not hold.",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "clashes",
+          "imported",
+          "merged",
+          "name",
+          "skipped"
         ],
         "type": "object"
       },
@@ -7252,6 +7292,10 @@
                   "csrf_token": {
                     "description": "From GET /api/me. Browser sessions only.",
                     "type": "string"
+                  },
+                  "moved": {
+                    "description": "true once the account moved to another instance and the import there answered: each kind of record then removes here what the move took along (AUTH-89).",
+                    "type": "boolean"
                   }
                 },
                 "type": "object"
@@ -7512,6 +7556,216 @@
         "tags": [
           "Admin"
         ],
+        "x-required-role": "admin"
+      }
+    },
+    "/api/admin/users/{user_id}/export": {
+      "post": {
+        "description": "Everything the account made in the app (its themes and shortcuts, its files, and the app's own records), as one bundle for POST /api/admin/users/{user_id}/import on another instance of this app. Read from one snapshot and streamed as it is made. Sessions, API keys, login, invite and view links, webhooks, mirrors, the password, the PIN and two-factor never leave. Nothing changes here: moving is export, import, then deleting this account. The bundle holds the account's data in the clear, so whoever relays it keeps it no longer than the import takes. 409 for the owner, an owner seat or a service account; the owner rule applies.",
+        "operationId": "post_api_admin_users_user_id_export",
+        "parameters": [
+          {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/x-transfer+gzip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "The bundle: a gzip'd tar of manifest.json, files/<file id> and parts/<part>.jsonl"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Export an account's data to move it",
+        "tags": [
+          "Admin"
+        ],
+        "x-mcp-http": "a transfer bundle is a binary stream",
+        "x-required-role": "admin"
+      }
+    },
+    "/api/admin/users/{user_id}/import": {
+      "post": {
+        "description": "The body is a bundle from POST /api/admin/users/{user_id}/export on another instance of this app, sent as it came; it is exempt from server.body_limit_bytes and capped at transfer.max_bytes, as sent and as unpacked (413 too_large). Every record arrives as a new one of user_id's, with a new id, in one step: all of it or none. Themes and shortcuts arrive only in an account with none of its own. 400 bad_bundle for a bundle that is not well formed; 409 format_unsupported, app_mismatch or unknown_part for one this app cannot read; 413 instance_quota when the files would pass the instance's storage. 409 for the owner, an owner seat or a service account; the owner rule applies. dry_run=true reads it all and writes nothing.",
+        "operationId": "post_api_admin_users_user_id_import",
+        "parameters": [
+          {
+            "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A record whose name the account already has: suffix (the default) imports it with \" (from <exported account's name>)\" added; merge puts its items into the account's record of that name where the part supports it, and is suffix elsewhere; skip leaves it out.",
+            "in": "query",
+            "name": "on_name_clash",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "true reads the whole bundle and says what would be imported, and writes nothing; false (the default) imports it.",
+            "in": "query",
+            "name": "dry_run",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "From GET /api/me. Browser sessions only.",
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/x-transfer+gzip": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "not_transferred": {
+                      "description": "The kinds of record that did not move, and why: shared between people, or not transferable yet.",
+                      "items": {
+                        "$ref": "#/components/schemas/UserDataNotCopied"
+                      },
+                      "type": "array"
+                    },
+                    "parts": {
+                      "description": "What each part imported, in the order the app registered them.",
+                      "items": {
+                        "$ref": "#/components/schemas/TransferPart"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "dry_run",
+                    "not_transferred",
+                    "parts"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Import an account's data from another instance",
+        "tags": [
+          "Admin"
+        ],
+        "x-mcp-http": "a transfer bundle is a binary stream",
         "x-required-role": "admin"
       }
     },
@@ -9481,6 +9735,10 @@
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "moved": {
+                          "description": "true once the account moved to another instance and the import there answered: each kind of record then removes here what the move took along (AUTH-89).",
+                          "type": "boolean"
+                        },
                         "user_id": {
                           "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
                           "minimum": 1,
@@ -9499,7 +9757,12 @@
                   "shared": {
                     "additionalProperties": false,
                     "description": "Fields every item gets, unless the item sets its own.",
-                    "properties": {},
+                    "properties": {
+                      "moved": {
+                        "description": "true once the account moved to another instance and the import there answered: each kind of record then removes here what the move took along (AUTH-89).",
+                        "type": "boolean"
+                      }
+                    },
                     "type": "object"
                   }
                 },
@@ -15566,6 +15829,166 @@
           "Instances"
         ],
         "x-required-role": "owner"
+      }
+    },
+    "/api/owner/instances/{iid}/users/{user_id}/move": {
+      "post": {
+        "description": "Moves one account of instance iid, with everything it made, into instance to_iid of this container, in one step: the export and import of an account's data, inside the server, with no size cap. Records get new ids, names clash by on_name_clash, files are sealed again under the target's keys. Without into_user_id the move creates the receiving account; unless keep_source, the source account is deleted once the move has committed. 404 for an instance or account that is not there; 400 when to_iid is iid; 503 instance_offline, 410 instance_purged or 409 for an archived instance; 409 owner_seat for an owner seat, 409 for a service account, 409 instance_full past the target's max_accounts, 409 for a username the target already has; 413 instance_quota past its storage. For the owner's session in control, or a service account's admin key in control (ProjectPortal's).",
+        "operationId": "post_api_owner_instances_iid_users_user_id_move",
+        "parameters": [
+          {
+            "description": "The instance's id.",
+            "in": "path",
+            "name": "iid",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Za-z0-9_-]{12}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "The account to move, in instance iid.",
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "csrf_token": {
+                    "description": "From GET /api/me. Browser sessions only.",
+                    "type": "string"
+                  },
+                  "dry_run": {
+                    "description": "true runs the whole move and keeps nothing: nothing is created, imported or deleted.",
+                    "type": "boolean"
+                  },
+                  "into_user_id": {
+                    "description": "An account of to_iid to merge into. Left out, the move creates one with the source's display name, role, expiry and username.",
+                    "type": "integer"
+                  },
+                  "keep_source": {
+                    "description": "true leaves the source account where it is; by default it is deleted once the move has committed.",
+                    "type": "boolean"
+                  },
+                  "on_name_clash": {
+                    "description": "A record whose name the receiving account already has: suffix (the default), merge or skip, as the import's.",
+                    "type": "string"
+                  },
+                  "to_iid": {
+                    "description": "The instance it moves to, another of this container's.",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "to_iid"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "created": {
+                      "description": "true when the move made the receiving account (or would have, on a dry run).",
+                      "type": "boolean"
+                    },
+                    "dry_run": {
+                      "type": "boolean"
+                    },
+                    "not_transferred": {
+                      "description": "The kinds of record that did not move, and why.",
+                      "items": {
+                        "$ref": "#/components/schemas/UserDataNotCopied"
+                      },
+                      "type": "array"
+                    },
+                    "parts": {
+                      "description": "What each part imported, in the order the app registered them.",
+                      "items": {
+                        "$ref": "#/components/schemas/TransferPart"
+                      },
+                      "type": "array"
+                    },
+                    "source_deleted": {
+                      "description": "false with keep_source, on a dry run, or when the delete after the move failed: then the account is in both instances until it is deleted.",
+                      "type": "boolean"
+                    },
+                    "user_id": {
+                      "description": "The receiving account in to_iid; 0 on a dry run that would have created one.",
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "created",
+                    "dry_run",
+                    "not_transferred",
+                    "parts",
+                    "source_deleted",
+                    "user_id"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "$ref": "#/components/responses/E400"
+          },
+          "401": {
+            "$ref": "#/components/responses/E401"
+          },
+          "403": {
+            "$ref": "#/components/responses/E403"
+          },
+          "404": {
+            "$ref": "#/components/responses/E404"
+          },
+          "409": {
+            "$ref": "#/components/responses/E409"
+          },
+          "410": {
+            "$ref": "#/components/responses/E410"
+          },
+          "413": {
+            "$ref": "#/components/responses/E413"
+          },
+          "429": {
+            "$ref": "#/components/responses/E429"
+          },
+          "503": {
+            "$ref": "#/components/responses/E503"
+          }
+        },
+        "security": [
+          {
+            "sessionCookie": []
+          },
+          {
+            "apiKey": []
+          }
+        ],
+        "summary": "Move an account to another instance",
+        "tags": [
+          "Instances"
+        ],
+        "x-mcp-http": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+        "x-required-role": "admin"
       }
     },
     "/api/owner/jobs": {

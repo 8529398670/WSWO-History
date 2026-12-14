@@ -103,6 +103,16 @@ if listed user_data_mirror; then
 else
 	warn "mirrors: user_data_mirror is not listed, so the portal cannot mirror data between accounts here -- run the webserver-upgrade skill"
 fi
+if listed account_transfer; then
+	pass "account transfer: the portal may move an account to another instance"
+else
+	warn "account transfer: account_transfer is not listed, so the portal cannot move an account between instances here -- run the webserver-upgrade skill"
+fi
+if listed account_move; then
+	pass "account move: the portal may move an account to another instance of this container in one call"
+else
+	warn "account move: account_move is not listed, so moving an account within this container takes an export and an import -- run the webserver-upgrade skill"
+fi
 
 mints=""
 if listed key_grants; then

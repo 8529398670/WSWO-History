@@ -27,6 +27,7 @@
 #   scripts/run.sh manage create-key --user-id 1 --name "CI"
 #   scripts/run.sh manage paths                         where the state lives
 #   scripts/run.sh config check
+#   scripts/run.sh config port random                  new port for the server and Docker
 #   scripts/run.sh config shell server                  every resolved value
 #   scripts/run.sh version
 #

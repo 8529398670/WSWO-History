@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 # The directory holding app/, static/, and config/language.yaml.
-CODE_ROOT = Path(__file__).resolve().parents[2]
+CODE_ROOT = Path( __file__ ).resolve().parents[ 2 ]
 BUNDLED_STATIC = CODE_ROOT / "static"
 BUNDLED_LANGUAGE = CODE_ROOT / "config" / "language.yaml"
 # Bundled only, unlike language.yaml: it describes the routes in this code, so
@@ -37,7 +37,7 @@ MCP_MANIFEST = CODE_ROOT / "config" / "mcp.json"
 MCP_DOC = CODE_ROOT / "config" / "mcp.md"
 
 
-@dataclass(frozen=True)
+@dataclass( frozen=True )
 class Bundle:
     static_dir: Path
     language_yaml: bytes
@@ -46,18 +46,18 @@ class Bundle:
     source: str
 
 
-def resolve(static_dir: str, language_file: str) -> Bundle:
-    if static_dir and Path(static_dir).is_dir():
-        static_path = Path(static_dir).resolve()
+def resolve( static_dir: str , language_file: str ) -> Bundle:
+    if static_dir and Path( static_dir ).is_dir():
+        static_path = Path( static_dir ).resolve()
         static_source = f"{static_path} (server.static_dir)"
     else:
         static_path = BUNDLED_STATIC
         static_source = f"{static_path} (bundled)"
     if not static_path.is_dir():
-        raise RuntimeError(f"no static directory at {static_dir!r} and none bundled at {BUNDLED_STATIC}")
+        raise RuntimeError( f"no static directory at {static_dir!r} and none bundled at {BUNDLED_STATIC}" )
 
-    if language_file and Path(language_file).is_file():
-        language_path = Path(language_file).resolve()
+    if language_file and Path( language_file ).is_file():
+        language_path = Path( language_file ).resolve()
         language_source = f"{language_path}"
     else:
         language_path = BUNDLED_LANGUAGE
@@ -65,18 +65,18 @@ def resolve(static_dir: str, language_file: str) -> Bundle:
     try:
         language_yaml = language_path.read_bytes()
     except OSError as error:
-        raise RuntimeError(f"could not read language file {str(language_path)!r}: {error.strerror}") from None
+        raise RuntimeError( f"could not read language file {str(language_path)!r}: {error.strerror}" ) from None
     if not language_yaml.strip():
-        raise RuntimeError(f"{language_path} is empty -- the UI would render with no text")
+        raise RuntimeError( f"{language_path} is empty -- the UI would render with no text" )
 
     return Bundle(
-        static_dir=static_path,
-        language_yaml=language_yaml,
-        source=f"static={static_source} language={language_source}",
+        static_dir=static_path ,
+        language_yaml=language_yaml ,
+        source=f"static={static_source} language={language_source}" ,
     )
 
 
-def check_static_dir(static_dir: str, *protected: Path | str | None) -> None:
+def check_static_dir( static_dir: str , *protected: Path | str | None ) -> None:
     """Refuse a static directory that would hand a secret to anyone:
     everything in it is served without signing in. protected is the config
     directory, the state directory, secret.key and the database. The static
@@ -87,14 +87,14 @@ def check_static_dir(static_dir: str, *protected: Path | str | None) -> None:
     the server with a clear message rather than publish the key. A static_dir
     that does not exist is fine: the bundled copy is served instead. Raises
     RuntimeError."""
-    if not static_dir or not Path(static_dir).is_dir():
+    if not static_dir or not Path( static_dir ).is_dir():
         return
-    static_path = Path(static_dir).resolve()
+    static_path = Path( static_dir ).resolve()
     for item in protected:
-        if not item or not Path(item).exists():
+        if not item or not Path( item ).exists():
             continue
-        item_path = Path(item).resolve()
-        if static_path.is_relative_to(item_path) or item_path.is_relative_to(static_path):
+        item_path = Path( item ).resolve()
+        if static_path.is_relative_to( item_path ) or item_path.is_relative_to( static_path ):
             raise RuntimeError(
                 f"refusing to start: server.static_dir ({static_path}) would serve {item_path} to anyone "
                 "-- point static_dir at the frontend files only, in config.yaml"

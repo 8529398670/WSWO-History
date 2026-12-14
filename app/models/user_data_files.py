@@ -21,54 +21,54 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from app.core import config_secret, encryption
-from app.core.db import BUCKET_FILES, Store, Transaction
-from app.models import files, utc_now
-from app.models.user_data import CLASH_SKIP, CopyOptions, IDMap, PartReport, name_key, suffixed_name
+from app.core import config_secret , encryption
+from app.core.db import BUCKET_FILES , Store , Transaction
+from app.models import files , utc_now
+from app.models.user_data import CLASH_SKIP , CopyOptions , IDMap , PartReport , name_key , suffixed_name
 from app.models.users import User
 
 
-def copy_files(tx: Transaction, from_user: User, to_user: User, ids: IDMap, options: CopyOptions) -> PartReport:
+def copy_files( tx: Transaction , from_user: User , to_user: User , ids: IDMap , options: CopyOptions ) -> PartReport:
     report = PartReport()
     store = tx.store
-    theirs: list[files.File] = []
-    existing: set[str] = set()
-    for _, record in tx.all(BUCKET_FILES):
-        file = files.File.from_record(record)
+    theirs: list[ files.File ] = []
+    existing: set[ str ] = set()
+    for _ , record in tx.all( BUCKET_FILES ):
+        file = files.File.from_record( record )
         if file.state != files.READY or file.deleted:
             continue
         if file.user_id == from_user.id:
-            theirs.append(file)
+            theirs.append( file )
         elif file.user_id == to_user.id:
-            existing.add(name_key(file.name))
-    taken = set(existing)
-    sub_key = encryption.subkey(store.root, encryption.PURPOSE_FILES)
+            existing.add( name_key( file.name ) )
+    taken = set( existing )
+    sub_key = encryption.subkey( store.root , encryption.PURPOSE_FILES )
     for file in theirs:
         name = file.name
-        if name_key(name) in existing:
-            report.clash(name)
+        if name_key( name ) in existing:
+            report.clash( name )
             if options.on_name_clash == CLASH_SKIP:
                 report.skipped += 1
                 continue
-            base, extension = os.path.splitext(name)
-            name = suffixed_name(base, extension, options.from_name, lambda text: len(text.encode()) <= files.NAME_MAX, lambda candidate: name_key(candidate) in taken)
+            base , extension = os.path.splitext( name )
+            name = suffixed_name( base , extension , options.from_name , lambda text: len( text.encode() ) <= files.NAME_MAX , lambda candidate: name_key( candidate ) in taken )
         now = utc_now()
         made = files.File(
-            id=encryption.url_token(12),
-            user_id=to_user.id,
-            name=name,
-            type=file.type,
-            size=file.size,
-            chunks=file.chunks,
-            received=file.chunks,
-            state=files.READY,
-            key=encryption.xchacha_encrypt_string(sub_key, config_secret.generate_secret()),
-            created_at=file.created_at,
-            updated_at=now,
+            id=encryption.url_token( 12 ) ,
+            user_id=to_user.id ,
+            name=name ,
+            type=file.type ,
+            size=file.size ,
+            chunks=file.chunks ,
+            received=file.chunks ,
+            state=files.READY ,
+            key=encryption.xchacha_encrypt_string( sub_key , config_secret.generate_secret() ) ,
+            created_at=file.created_at ,
+            updated_at=now ,
         )
         if options.dry_run:
             try:
-                intact = files.finished_path(store, file.id).stat().st_size == file.sealed_size
+                intact = files.finished_path( store , file.id ).stat().st_size == file.sealed_size
             except FileNotFoundError:
                 intact = False
             if not intact:
@@ -76,42 +76,42 @@ def copy_files(tx: Transaction, from_user: User, to_user: User, ids: IDMap, opti
                 continue
         else:
             try:
-                _copy_bytes(store, file, made)
+                _copy_bytes( store , file , made )
             except files.FileMissingError:
                 report.skipped += 1
                 continue
-            options.undo(lambda made_id=made.id: _remove_bytes(store, made_id))
-        taken.add(name_key(name))
-        tx.put(BUCKET_FILES, made.id, made.to_record())
-        ids.set("files", file.id, made.id)
+            options.undo( lambda made_id=made.id: _remove_bytes( store , made_id ) )
+        taken.add( name_key( name ) )
+        tx.put( BUCKET_FILES , made.id , made.to_record() )
+        ids.set( "files" , file.id , made.id )
         report.copied += 1
     return report
 
 
-def _copy_bytes(store: Store, source: files.File, target: files.File) -> None:
+def _copy_bytes( store: Store , source: files.File , target: files.File ) -> None:
     """Reads source's bytes and seals them again, piece by piece, as target's,
     in the uploads folder first and then moved into place, so a half-written
     copy is never where a finished file is looked for."""
-    reader = files.FileReader(store, source)
-    target_key = encryption.xchacha_decrypt_string(encryption.subkey(store.root, encryption.PURPOSE_FILES), target.key)
-    for directory in (store.files_dir, store.uploads_dir):
-        directory.mkdir(mode=0o700, parents=True, exist_ok=True)
-    staging = files.upload_path(store, target.id)
+    reader = files.FileReader( store , source )
+    target_key = encryption.xchacha_decrypt_string( encryption.subkey( store.root , encryption.PURPOSE_FILES ) , target.key )
+    for directory in ( store.files_dir , store.uploads_dir ):
+        directory.mkdir( mode=0o700 , parents=True , exist_ok=True )
+    staging = files.upload_path( store , target.id )
     try:
-        with staging.open("wb") as written:
-            os.chmod(staging, 0o600)
-            for index, plain in enumerate(reader):
-                written.write(encryption.xchacha_encrypt_bound(target_key, plain, target.bound(index)))
+        with staging.open( "wb" ) as written:
+            os.chmod( staging , 0o600 )
+            for index , plain in enumerate( reader ):
+                written.write( encryption.xchacha_encrypt_bound( target_key , plain , target.bound( index ) ) )
             written.flush()
-            os.fsync(written.fileno())
-        staging.rename(files.finished_path(store, target.id))
+            os.fsync( written.fileno() )
+        staging.rename( files.finished_path( store , target.id ) )
     except BaseException:
-        staging.unlink(missing_ok=True)
+        staging.unlink( missing_ok=True )
         raise
     finally:
         reader.close()
 
 
-def _remove_bytes(store: Store, file_id: str) -> None:
-    for path in (files.upload_path(store, file_id), files.finished_path(store, file_id)):
-        Path(path).unlink(missing_ok=True)
+def _remove_bytes( store: Store , file_id: str ) -> None:
+    for path in ( files.upload_path( store , file_id ) , files.finished_path( store , file_id ) ):
+        Path( path ).unlink( missing_ok=True )

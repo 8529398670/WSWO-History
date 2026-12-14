@@ -22,12 +22,12 @@ from typing import Any
 from starlette.concurrency import run_in_threadpool
 from starlette.requests import Request
 from starlette.responses import JSONResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp , Receive , Scope , Send
 
 from app.core import error_page
 from app.core.config_live import Holder
 from app.core.db import Store
-from app.core.error_codes import CODE_MAINTENANCE, error_body
+from app.core.error_codes import CODE_MAINTENANCE , error_body
 from app.core.middleware import static_asset
 from app.core.security import bound_store
 from app.models import users
@@ -43,21 +43,21 @@ RETRY_SECONDS = 300
 # Open in every mode: the checks that watch the server, the words the page
 # needs, and everything it takes to sign in and out, which is how the owner
 # gets back to the switch.
-ALWAYS = frozenset({
-    "/api/health",
-    "/api/ready",
-    "/metrics",
-    "/api/language",
-    "/api/me",
-    "/api/logout",
-    "/api/login",
-    "/api/login/options",
-    "/api/login/two-factor",
-    "/api/login/password",
-})
+ALWAYS = frozenset( {
+    "/api/health" ,
+    "/api/ready" ,
+    "/metrics" ,
+    "/api/language" ,
+    "/api/me" ,
+    "/api/logout" ,
+    "/api/login" ,
+    "/api/login/options" ,
+    "/api/login/two-factor" ,
+    "/api/login/password" ,
+} )
 
 
-def allows(mode: str, method: str, path: str) -> bool:
+def allows( mode: str , method: str , path: str ) -> bool:
     """Whether a request gets through for anyone. The path is normalised as in
     budget_for, so the two templates agree.
 
@@ -68,49 +68,49 @@ def allows(mode: str, method: str, path: str) -> bool:
     if mode == MAINTENANCE_NONE:
         return True
     normalised = path.lower()
-    if len(normalised) > 1:
-        normalised = normalised.rstrip("/")
-    if normalised in ALWAYS or normalised == "/login" or normalised.startswith("/login/"):
+    if len( normalised ) > 1:
+        normalised = normalised.rstrip( "/" )
+    if normalised in ALWAYS or normalised == "/login" or normalised.startswith( "/login/" ):
         return True
     # A file the page loads, but not a page: /index.html is the app itself.
-    if static_asset(method, normalised) and not normalised.endswith(".html"):
+    if static_asset( method , normalised ) and not normalised.endswith( ".html" ):
         return True
     if mode == MAINTENANCE_FULL:
         return False
-    if normalised == "/join" or normalised.startswith(("/join/", "/api/join/")):
+    if normalised == "/join" or normalised.startswith( ( "/join/" , "/api/join/" ) ):
         return False
-    return method in ("GET", "HEAD")
+    return method in ( "GET" , "HEAD" )
 
 
-def owner_session(store: Store | None, actor: Any) -> bool:
+def owner_session( store: Store | None , actor: Any ) -> bool:
     """Fails closed: no session, no exemption. store is the database the
     request is bound to: the owner is the control owner there, or the seat
     inside an instance (spec INST-21)."""
     if actor is None or actor.session is None or store is None:
         return False
-    return actor.user.id == users.get_owner_id(store)
+    return actor.user.id == users.get_owner_id( store )
 
 
 class Maintenance:
-    def __init__(self, app: ASGIApp, settings: Holder) -> None:
+    def __init__( self , app: ASGIApp , settings: Holder ) -> None:
         self.app = app
         self.settings = settings
 
-    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http":
-            await self.app(scope, receive, send)
+    async def __call__( self , scope: Scope , receive: Receive , send: Send ) -> None:
+        if scope[ "type" ] != "http":
+            await self.app( scope , receive , send )
             return
         mode = self.settings.get().maintenance
-        request = Request(scope)
-        if allows(mode, request.method, request.url.path):
-            await self.app(scope, receive, send)
+        request = Request( scope )
+        if allows( mode , request.method , request.url.path ):
+            await self.app( scope , receive , send )
             return
-        if await run_in_threadpool(owner_session, bound_store(request), getattr(request.state, "actor", None)):
-            await self.app(scope, receive, send)
+        if await run_in_threadpool( owner_session , bound_store( request ) , getattr( request.state , "actor" , None ) ):
+            await self.app( scope , receive , send )
             return
-        headers = {"retry-after": str(RETRY_SECONDS)}
-        if error_page.wanted(request):
-            response = error_page.response(request, 503, headers=headers)
+        headers = { "retry-after": str( RETRY_SECONDS ) }
+        if error_page.wanted( request ):
+            response = error_page.response( request , 503 , headers=headers )
         else:
-            response = JSONResponse(error_body(503, "this app is in maintenance mode", CODE_MAINTENANCE, maintenance=mode), status_code=503, headers=headers)
-        await response(scope, receive, send)
+            response = JSONResponse( error_body( 503 , "this app is in maintenance mode" , CODE_MAINTENANCE , maintenance=mode ) , status_code=503 , headers=headers )
+        await response( scope , receive , send )

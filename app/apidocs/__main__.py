@@ -8,13 +8,13 @@ test client. app/tests/test_api_docs.py fails while a committed file differs
 from what this would write."""
 from __future__ import annotations
 
-from app.apidocs.generate import CONFIG, documents
+from app.apidocs.generate import CONFIG , documents
 
 
 def main() -> None:
-    for name, text in documents().items():
-        (CONFIG / name).write_text(text, encoding="utf-8", newline="\n")
-        print(f"wrote config/{name}")
+    for name , text in documents().items():
+        ( CONFIG / name ).write_text( text , encoding="utf-8" , newline="\n" )
+        print( f"wrote config/{name}" )
 
 
 if __name__ == "__main__":

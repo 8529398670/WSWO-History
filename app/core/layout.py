@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 
-@dataclass(frozen=True)
+@dataclass( frozen=True )
 class Layout:
     config_file: str = ""
     app_dir: str = ""
@@ -31,9 +31,9 @@ def _load() -> Layout:
     except ImportError:
         return Layout()
     return Layout(
-        config_file=layout_pinned.CONFIG_FILE,
-        app_dir=layout_pinned.APP_DIR,
-        host=layout_pinned.HOST,
+        config_file=layout_pinned.CONFIG_FILE ,
+        app_dir=layout_pinned.APP_DIR ,
+        host=layout_pinned.HOST ,
     )
 
 

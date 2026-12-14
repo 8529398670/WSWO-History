@@ -56,6 +56,14 @@
       "route": "POST /api/admin/keys/{key_id}/revoke"
     },
     {
+      "reason": "a transfer bundle is a binary stream",
+      "route": "POST /api/admin/users/{user_id}/export"
+    },
+    {
+      "reason": "a transfer bundle is a binary stream",
+      "route": "POST /api/admin/users/{user_id}/import"
+    },
+    {
       "reason": "Makes an API key, which no MCP tool does.",
       "route": "POST /api/admin/users/{user_id}/keys"
     },
@@ -90,6 +98,10 @@
     {
       "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
       "route": "POST /api/owner/instances/{iid}/rename"
+    },
+    {
+      "reason": "For ProjectPortal's control key, which calls the HTTP API; an MCP connection works inside one instance.",
+      "route": "POST /api/owner/instances/{iid}/users/{user_id}/move"
     },
     {
       "reason": "ProjectPortal's own call: a way in as the owner is never an agent's tool.",
@@ -566,6 +578,10 @@
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
+          "moved": {
+            "description": "true once the account moved to another instance and the import there answered: each kind of record then removes here what the move took along (AUTH-89).",
+            "type": "boolean"
+          },
           "user_id": {
             "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
             "minimum": 1,
@@ -598,6 +614,10 @@
             "items": {
               "additionalProperties": false,
               "properties": {
+                "moved": {
+                  "description": "true once the account moved to another instance and the import there answered: each kind of record then removes here what the move took along (AUTH-89).",
+                  "type": "boolean"
+                },
                 "user_id": {
                   "description": "The account's id, from GET /api/admin/users (admin_list_users over MCP).",
                   "minimum": 1,
@@ -616,7 +636,12 @@
           "shared": {
             "additionalProperties": false,
             "description": "Fields every item gets, unless the item sets its own.",
-            "properties": {},
+            "properties": {
+              "moved": {
+                "description": "true once the account moved to another instance and the import there answered: each kind of record then removes here what the move took along (AUTH-89).",
+                "type": "boolean"
+              }
+            },
             "type": "object"
           }
         },

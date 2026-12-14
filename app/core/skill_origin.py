@@ -12,7 +12,7 @@ from app.core.config import CODE_ROOT
 ORIGIN_PATH = CODE_ROOT / ".skill-origin.yaml"
 
 
-def skill_origin(path: Path = ORIGIN_PATH) -> tuple[str, str]:
+def skill_origin( path: Path = ORIGIN_PATH ) -> tuple[ str , str ]:
     """(skill, commit). The Docker image has no .skill-origin.yaml, so the
     Dockerfile writes both into app/build_info.py (docker/lib.sh reads the
     file on the host); anywhere else the file beside app/ is read. ("", "")
@@ -20,15 +20,15 @@ def skill_origin(path: Path = ORIGIN_PATH) -> tuple[str, str]:
     try:
         from app import build_info  # type: ignore[attr-defined]
 
-        stamped = getattr(build_info, "SKILL", ""), getattr(build_info, "SKILL_COMMIT", "")
-        if path == ORIGIN_PATH and stamped[0]:
+        stamped = getattr( build_info , "SKILL" , "" ) , getattr( build_info , "SKILL_COMMIT" , "" )
+        if path == ORIGIN_PATH and stamped[ 0 ]:
             return stamped
     except ImportError:
         pass
     try:
-        origin = yaml.safe_load(path.read_text(encoding="utf-8"))
-    except (OSError, yaml.YAMLError):
-        return "", ""
-    if not isinstance(origin, dict):
-        return "", ""
-    return str(origin.get("skill") or ""), str(origin.get("commit") or "")
+        origin = yaml.safe_load( path.read_text( encoding="utf-8" ) )
+    except ( OSError , yaml.YAMLError ):
+        return "" , ""
+    if not isinstance( origin , dict ):
+        return "" , ""
+    return str( origin.get( "skill" ) or "" ) , str( origin.get( "commit" ) or "" )

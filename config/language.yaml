@@ -1076,7 +1076,7 @@ settings:
   apply_restart: "Restart"
   apply_restart_help: "Saved now; takes effect when the server restarts."
   apply_scripts: "Scripts"
-  apply_scripts_help: "Read by docker/run.sh or scripts/build.sh the next time they run."
+  apply_scripts_help: "Read by the scripts in scripts/ and docker/ the next time they run."
   # {running} is the value the server started with.
   pending_restart: "Saved. The server keeps running with {running} until it restarts."
   default: "Default: {value}"

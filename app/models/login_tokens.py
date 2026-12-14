@@ -20,16 +20,16 @@ from __future__ import annotations
 
 import re
 import threading
-from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from dataclasses import dataclass , replace
+from datetime import datetime , timedelta
 
 from app.core import encryption
-from app.core.db import BUCKET_LOGIN_TOKENS, BUCKET_SESSIONS, BUCKET_USERS, Record, Store, Transaction
+from app.core.db import BUCKET_LOGIN_TOKENS , BUCKET_SESSIONS , BUCKET_USERS , Record , Store , Transaction
 from app.core.db import BUCKET_SIGN_IN_CHALLENGES
-from app.models import from_iso, to_iso, utc_now
-from app.models.sessions import join_credential, split_credential
-from app.models.sign_in import SignIn, SignInRules, start_sign_in_tx
-from app.models.users import KIND_OWNER, KIND_SERVICE, ROLE_INSTANCE_ADMIN, OwnerRequiredError, OwnerSeatError, ServiceAccountError, User, may_act_on_id_tx
+from app.models import from_iso , to_iso , utc_now
+from app.models.sessions import join_credential , split_credential
+from app.models.sign_in import SignIn , SignInRules , start_sign_in_tx
+from app.models.users import KIND_OWNER , KIND_SERVICE , ROLE_INSTANCE_ADMIN , OwnerRequiredError , OwnerSeatError , ServiceAccountError , User , may_act_on_id_tx
 
 LOGIN_LINK_MAX_USES = 1000
 LOGIN_LINK_MAX_DAYS = 365
@@ -37,7 +37,7 @@ LOGIN_LINK_MAX_MINUTES = LOGIN_LINK_MAX_DAYS * 24 * 60
 
 # How long a used-up link that never expires is kept, so a late click on it
 # still says "already used". A link with an expiry is kept until then instead.
-LOGIN_LINK_RETENTION = timedelta(days=30)
+LOGIN_LINK_RETENTION = timedelta( days=30 )
 
 
 @dataclass
@@ -61,59 +61,59 @@ class LoginToken:
     # the account's own log shows it.
     issued_by: int = 0
 
-    def used_up(self) -> bool:
+    def used_up( self ) -> bool:
         return not self.unlimited and self.uses >= self.max_uses
 
-    def expired(self, now: datetime | None = None) -> bool:
-        return self.expires_at is not None and (now or utc_now()) > self.expires_at
+    def expired( self , now: datetime | None = None ) -> bool:
+        return self.expires_at is not None and ( now or utc_now() ) > self.expires_at
 
-    def usable(self) -> bool:
+    def usable( self ) -> bool:
         return not self.used_up() and not self.expired()
 
-    def info(self) -> dict:
+    def info( self ) -> dict:
         """The link as the UI shows it."""
         return {
-            "max_uses": 0 if self.unlimited else self.max_uses,
-            "unlimited": self.unlimited,
-            "uses": self.uses,
-            "created_at": to_iso(self.created_at),
-            "expires_at": to_iso(self.expires_at),
-            "last_used_at": to_iso(self.used_at),
+            "max_uses": 0 if self.unlimited else self.max_uses ,
+            "unlimited": self.unlimited ,
+            "uses": self.uses ,
+            "created_at": to_iso( self.created_at ) ,
+            "expires_at": to_iso( self.expires_at ) ,
+            "last_used_at": to_iso( self.used_at ) ,
         }
 
-    def to_record(self) -> Record:
+    def to_record( self ) -> Record:
         return {
-            "user_id": self.user_id,
-            "secret_hash": self.secret_hash,
-            "created_at": to_iso(self.created_at),
-            "expires_at": to_iso(self.expires_at),
-            "used_at": to_iso(self.used_at),
-            "max_uses": self.max_uses,
-            "unlimited": self.unlimited,
-            "uses": self.uses,
-            "minted_by_key": self.minted_by_key,
-            **({"issued_by": self.issued_by} if self.issued_by else {}),
+            "user_id": self.user_id ,
+            "secret_hash": self.secret_hash ,
+            "created_at": to_iso( self.created_at ) ,
+            "expires_at": to_iso( self.expires_at ) ,
+            "used_at": to_iso( self.used_at ) ,
+            "max_uses": self.max_uses ,
+            "unlimited": self.unlimited ,
+            "uses": self.uses ,
+            "minted_by_key": self.minted_by_key ,
+            **( { "issued_by": self.issued_by } if self.issued_by else {} ) ,
         }
 
     @classmethod
-    def from_record(cls, record: Record) -> "LoginToken":
-        used_at = from_iso(record.get("used_at"))
-        uses = record.get("uses") or (1 if used_at is not None else 0)
+    def from_record( cls , record: Record ) -> "LoginToken":
+        used_at = from_iso( record.get( "used_at" ) )
+        uses = record.get( "uses" ) or ( 1 if used_at is not None else 0 )
         return cls(
-            user_id=record["user_id"],
-            secret_hash=record["secret_hash"],
-            created_at=from_iso(record["created_at"]),
-            expires_at=from_iso(record.get("expires_at")),
-            used_at=used_at,
-            max_uses=max(1, record.get("max_uses") or 1),
-            unlimited=bool(record.get("unlimited")),
-            uses=uses,
-            minted_by_key=record.get("minted_by_key") or "",
-            issued_by=record.get("issued_by") or 0,
+            user_id=record[ "user_id" ] ,
+            secret_hash=record[ "secret_hash" ] ,
+            created_at=from_iso( record[ "created_at" ] ) ,
+            expires_at=from_iso( record.get( "expires_at" ) ) ,
+            used_at=used_at ,
+            max_uses=max( 1 , record.get( "max_uses" ) or 1 ) ,
+            unlimited=bool( record.get( "unlimited" ) ) ,
+            uses=uses ,
+            minted_by_key=record.get( "minted_by_key" ) or "" ,
+            issued_by=record.get( "issued_by" ) or 0 ,
         )
 
 
-@dataclass(frozen=True)
+@dataclass( frozen=True )
 class LinkOptions:
     """How a new link may be used. max_uses is ignored when unlimited is set;
     ttl_seconds 0 means the link never expires."""
@@ -130,32 +130,32 @@ class LinkOptions:
     # account's link records it as LoginToken.issued_by.
     actor_id: int | None = None
 
-    def valid(self) -> bool:
+    def valid( self ) -> bool:
         uses_ok = self.unlimited or 1 <= self.max_uses <= LOGIN_LINK_MAX_USES
         return uses_ok and 0 <= self.ttl_seconds <= LOGIN_LINK_MAX_MINUTES * 60
 
 
-class UnknownUserError(Exception):
+class UnknownUserError( Exception ):
     """issue_login_token was given a user id with no account behind it."""
 
 
-class BadLoginLinkError(ValueError):
+class BadLoginLinkError( ValueError ):
     """The uses or the expiry asked for are out of range."""
 
-    def __init__(self) -> None:
-        super().__init__("max_uses must be 0 (unlimited) or 1-1000, expires_in_minutes 0 (never) or 1-525600")
+    def __init__( self ) -> None:
+        super().__init__( "max_uses must be 0 (unlimited) or 1-1000, expires_in_minutes 0 (never) or 1-525600" )
 
 
-def once(ttl_seconds: int) -> LinkOptions:
+def once( ttl_seconds: int ) -> LinkOptions:
     """The classic one-time link."""
-    return LinkOptions(max_uses=1, ttl_seconds=ttl_seconds)
+    return LinkOptions( max_uses=1 , ttl_seconds=ttl_seconds )
 
 
-def _whole_number(value: object) -> bool:
-    return isinstance(value, int) and not isinstance(value, bool)
+def _whole_number( value: object ) -> bool:
+    return isinstance( value , int ) and not isinstance( value , bool )
 
 
-def resolve_link(max_uses: object, expires_in_minutes: object, once_ttl: int, multi_ttl: int) -> LinkOptions:
+def resolve_link( max_uses: object , expires_in_minutes: object , once_ttl: int , multi_ttl: int ) -> LinkOptions:
     """Turn what a caller asked for into options. max_uses: None means once, 0
     unlimited. expires_in_minutes: None means the configured default, 0 never.
     A link that works once defaults to once_ttl (auth.login_token_ttl_seconds);
@@ -165,7 +165,7 @@ def resolve_link(max_uses: object, expires_in_minutes: object, once_ttl: int, mu
     unlimited = False
     uses = 1
     if max_uses is not None:
-        if not _whole_number(max_uses):
+        if not _whole_number( max_uses ):
             raise BadLoginLinkError()
         if max_uses == 0:
             unlimited = True
@@ -173,64 +173,64 @@ def resolve_link(max_uses: object, expires_in_minutes: object, once_ttl: int, mu
             uses = max_uses
     ttl = multi_ttl if unlimited or uses > 1 else once_ttl
     if expires_in_minutes is not None:
-        if not _whole_number(expires_in_minutes) or expires_in_minutes < 0:
+        if not _whole_number( expires_in_minutes ) or expires_in_minutes < 0:
             raise BadLoginLinkError()
         ttl = expires_in_minutes * 60
-    options = LinkOptions(max_uses=0 if unlimited else uses, unlimited=unlimited, ttl_seconds=ttl)
+    options = LinkOptions( max_uses=0 if unlimited else uses , unlimited=unlimited , ttl_seconds=ttl )
     if not options.valid():
         raise BadLoginLinkError()
     return options
 
 
-_EXPIRES = re.compile(r"^([0-9]+)([mhd])$")
-_UNIT_MINUTES = {"m": 1, "h": 60, "d": 24 * 60}
+_EXPIRES = re.compile( r"^([0-9]+)([mhd])$" )
+_UNIT_MINUTES = { "m": 1 , "h": 60 , "d": 24 * 60 }
 
 
-def parse_link_flags(uses: str | None, expires: str | None) -> tuple[int | None, int | None]:
+def parse_link_flags( uses: str | None , expires: str | None ) -> tuple[ int | None , int | None ]:
     """The CLI's --uses ("", "3", "unlimited") and --expires ("", "30m", "12h",
     "7d", "never") as (max_uses, expires_in_minutes) for resolve_link. Empty
     means the default."""
-    uses = (uses or "").strip().lower()
-    expires = (expires or "").strip().lower()
+    uses = ( uses or "" ).strip().lower()
+    expires = ( expires or "" ).strip().lower()
     max_uses: int | None = None
     if uses == "unlimited":
         max_uses = 0
     elif uses:
-        if not uses.isdigit() or not 1 <= int(uses) <= LOGIN_LINK_MAX_USES:
-            raise ValueError(f"--uses must be 1-{LOGIN_LINK_MAX_USES} or unlimited")
-        max_uses = int(uses)
+        if not uses.isdigit() or not 1 <= int( uses ) <= LOGIN_LINK_MAX_USES:
+            raise ValueError( f"--uses must be 1-{LOGIN_LINK_MAX_USES} or unlimited" )
+        max_uses = int( uses )
     minutes: int | None = None
     if expires == "never":
         minutes = 0
     elif expires:
-        match = _EXPIRES.match(expires)
-        minutes = int(match.group(1)) * _UNIT_MINUTES[match.group(2)] if match else 0
+        match = _EXPIRES.match( expires )
+        minutes = int( match.group( 1 ) ) * _UNIT_MINUTES[ match.group( 2 ) ] if match else 0
         if not match or not 1 <= minutes <= LOGIN_LINK_MAX_MINUTES:
-            raise ValueError(f"--expires must be like 30m, 12h or 7d (at most {LOGIN_LINK_MAX_DAYS}d), or never")
-    return max_uses, minutes
+            raise ValueError( f"--expires must be like 30m, 12h or 7d (at most {LOGIN_LINK_MAX_DAYS}d), or never" )
+    return max_uses , minutes
 
 
-def describe_link(info: dict) -> str:
+def describe_link( info: dict ) -> str:
     """The one-line summary the CLI prints under a link."""
-    if info["unlimited"]:
+    if info[ "unlimited" ]:
         text = "Works any number of times"
-    elif info["max_uses"] == 1:
+    elif info[ "max_uses" ] == 1:
         text = "Works once"
     else:
         text = f"Works up to {info['max_uses']} times"
-    if info["expires_at"] is None:
+    if info[ "expires_at" ] is None:
         return text + " and never expires."
-    return text + ", until " + from_iso(info["expires_at"]).astimezone().strftime("%Y-%m-%d %H:%M") + "."
+    return text + ", until " + from_iso( info[ "expires_at" ] ).astimezone().strftime( "%Y-%m-%d %H:%M" ) + "."
 
 
-def issue_login_token(store: Store, user_id: int, ttl_seconds: int) -> str:
+def issue_login_token( store: Store , user_id: int , ttl_seconds: int ) -> str:
     """A link that works once, for ttl_seconds: issue_login_link with the
     classic options."""
-    credential, _info = issue_login_link(store, user_id, once(ttl_seconds))
+    credential , _info = issue_login_link( store , user_id , once( ttl_seconds ) )
     return credential
 
 
-def issue_login_link(store: Store, user_id: int, options: LinkOptions) -> tuple[str, dict]:
+def issue_login_link( store: Store , user_id: int , options: LinkOptions ) -> tuple[ str , dict ]:
     """Returns the raw credential exactly once, and what the link allows. The
     credential is never stored and cannot be recovered -- if it is lost, mint
     another one.
@@ -243,42 +243,42 @@ def issue_login_link(store: Store, user_id: int, options: LinkOptions) -> tuple[
     whether it would still let someone in."""
     if not options.valid():
         raise BadLoginLinkError()
-    token_id = encryption.url_token(12)
-    secret = encryption.url_token(24)
+    token_id = encryption.url_token( 12 )
+    secret = encryption.url_token( 24 )
     now = utc_now()
     token = LoginToken(
-        user_id=user_id,
+        user_id=user_id ,
         # bcrypt outside the transaction, so the write lock is not held for it.
-        secret_hash=encryption.bcrypt_hash(secret),
-        created_at=now,
-        expires_at=now + timedelta(seconds=options.ttl_seconds) if options.ttl_seconds > 0 else None,
-        max_uses=1 if options.unlimited else options.max_uses,
-        unlimited=options.unlimited,
-        minted_by_key=options.minted_by_key,
-        issued_by=options.actor_id if options.actor_id is not None and options.actor_id != user_id else 0,
+        secret_hash=encryption.bcrypt_hash( secret ) ,
+        created_at=now ,
+        expires_at=now + timedelta( seconds=options.ttl_seconds ) if options.ttl_seconds > 0 else None ,
+        max_uses=1 if options.unlimited else options.max_uses ,
+        unlimited=options.unlimited ,
+        minted_by_key=options.minted_by_key ,
+        issued_by=options.actor_id if options.actor_id is not None and options.actor_id != user_id else 0 ,
     )
     with store.transaction() as tx:
-        record = tx.get(BUCKET_USERS, user_id)
+        record = tx.get( BUCKET_USERS , user_id )
         if record is None:
-            raise UnknownUserError(user_id)
+            raise UnknownUserError( user_id )
         try:
-            may_act_on_id_tx(tx, options.actor_id, user_id)
+            may_act_on_id_tx( tx , options.actor_id , user_id )
         except OwnerRequiredError:
-            if not control_portal_signs_in_tx(tx, options.actor_id, record):
+            if not control_portal_signs_in_tx( tx , options.actor_id , record ):
                 raise
-        if record.get("kind") == KIND_SERVICE:
+        if record.get( "kind" ) == KIND_SERVICE:
             raise ServiceAccountError()
         # The owner seat gets a login link only from the operator: the
         # control screen's hand-off and the CLI (INST-21, INST-22). Not from
         # itself, and not from anyone in the instance.
-        if record.get("kind") == KIND_OWNER and options.actor_id is not None:
+        if record.get( "kind" ) == KIND_OWNER and options.actor_id is not None:
             raise OwnerSeatError()
-        delete_pending_login_tokens(tx, user_id)
-        tx.put(BUCKET_LOGIN_TOKENS, token_id, token.to_record())
-    return join_credential(store, token_id, secret), token.info()
+        delete_pending_login_tokens( tx , user_id )
+        tx.put( BUCKET_LOGIN_TOKENS , token_id , token.to_record() )
+    return join_credential( store , token_id , secret ) , token.info()
 
 
-def control_portal_signs_in_tx(tx: Transaction, actor_id: int | None, target: Record) -> bool:
+def control_portal_signs_in_tx( tx: Transaction , actor_id: int | None , target: Record ) -> bool:
     """The one step the ladder (users.may_act_on_tx) allows besides its own
     rules (portal contract instance_admin_sign_in, spec INST-26): the service
     account a control key made inside this instance (made_by_control) may
@@ -286,16 +286,16 @@ def control_portal_signs_in_tx(tx: Transaction, actor_id: int | None, target: Re
     open the app for a group's admin more than once. Nothing else: it does not
     change, disable, revoke or delete an instance admin, and no other admin or
     service account gets it."""
-    if actor_id is None or target.get("role") != ROLE_INSTANCE_ADMIN:
+    if actor_id is None or target.get( "role" ) != ROLE_INSTANCE_ADMIN:
         return False
-    record = tx.get(BUCKET_USERS, actor_id)
+    record = tx.get( BUCKET_USERS , actor_id )
     if record is None:
         return False
-    actor = User.from_record(record)
-    return actor.is_service and bool(record.get("made_by_control")) and not actor.disabled
+    actor = User.from_record( record )
+    return actor.is_service and bool( record.get( "made_by_control" ) ) and not actor.disabled
 
 
-def redeem_login_token(store: Store, credential: str, rules: SignInRules) -> SignIn | None:
+def redeem_login_token( store: Store , credential: str , rules: SignInRules ) -> SignIn | None:
     """Spend one use of a login link and start the sign-in it grants -- a
     session, or a two-factor challenge (see app/models/sign_in.py). Returns
     None for any failure -- expired, used up, never existed, the wrong secret,
@@ -314,85 +314,85 @@ def redeem_login_token(store: Store, credential: str, rules: SignInRules) -> Sig
 
     With two-factor sign-in on, the use is counted when the code is asked
     for, not when it is entered."""
-    parts = split_credential(store, credential)
+    parts = split_credential( store , credential )
     if parts is None:
         return None
-    token_id, secret = parts
+    token_id , secret = parts
 
-    record = store.get(BUCKET_LOGIN_TOKENS, token_id)
-    token = None if record is None else LoginToken.from_record(record)
+    record = store.get( BUCKET_LOGIN_TOKENS , token_id )
+    token = None if record is None else LoginToken.from_record( record )
     if token is None or not token.usable():
-        dummy_compare(secret)
+        dummy_compare( secret )
         return None
-    if not encryption.bcrypt_compare(token.secret_hash, secret):
+    if not encryption.bcrypt_compare( token.secret_hash , secret ):
         return None
 
     with store.transaction() as tx:
-        record = tx.get(BUCKET_LOGIN_TOKENS, token_id)
+        record = tx.get( BUCKET_LOGIN_TOKENS , token_id )
         if record is None:
             return None
-        current = LoginToken.from_record(record)
-        if not current.usable() or not encryption.constant_time_equal(current.secret_hash, token.secret_hash):
+        current = LoginToken.from_record( record )
+        if not current.usable() or not encryption.constant_time_equal( current.secret_hash , token.secret_hash ):
             return None
-        owner = tx.get(BUCKET_USERS, current.user_id)
-        if owner is None or User.from_record(owner).disabled:
+        owner = tx.get( BUCKET_USERS , current.user_id )
+        if owner is None or User.from_record( owner ).disabled:
             return None
 
         current.uses += 1
         current.used_at = utc_now()
-        tx.put(BUCKET_LOGIN_TOKENS, token_id, current.to_record())
-        return start_sign_in_tx(tx, User.from_record(owner), replace(rules, minted_by_key=current.minted_by_key, issued_by=current.issued_by))
+        tx.put( BUCKET_LOGIN_TOKENS , token_id , current.to_record() )
+        return start_sign_in_tx( tx , User.from_record( owner ) , replace( rules , minted_by_key=current.minted_by_key , issued_by=current.issued_by ) )
 
 
-def live_login_links(store: Store) -> dict[int, dict]:
+def live_login_links( store: Store ) -> dict[ int , dict ]:
     """Each account with a usable link, to it, in one pass, for the admin user
     list. There is at most one per account (see issue_login_link)."""
-    links: dict[int, dict] = {}
-    for _key, record in store.all(BUCKET_LOGIN_TOKENS):
-        token = LoginToken.from_record(record)
+    links: dict[ int , dict ] = {}
+    for _key , record in store.all( BUCKET_LOGIN_TOKENS ):
+        token = LoginToken.from_record( record )
         if token.usable():
-            links[token.user_id] = token.info()
+            links[ token.user_id ] = token.info()
     return links
 
 
-def live_login_link(store: Store, user_id: int) -> dict | None:
+def live_login_link( store: Store , user_id: int ) -> dict | None:
     """The link the account could still sign in with, if any."""
-    return live_login_links(store).get(user_id)
+    return live_login_links( store ).get( user_id )
 
 
-def cancel_login_link(store: Store, user_id: int, actor_id: int | None = None) -> int:
+def cancel_login_link( store: Store , user_id: int , actor_id: int | None = None ) -> int:
     """Stop the account's live link working. Sessions it already made stay
     signed in, as with reissuing. actor_id is who is asking, held to
     users.may_act_on_tx: None for the operator, the account itself for its
     own link."""
     with store.transaction() as tx:
-        may_act_on_id_tx(tx, actor_id, user_id)
-        return delete_pending_login_tokens(tx, user_id)
+        may_act_on_id_tx( tx , actor_id , user_id )
+        return delete_pending_login_tokens( tx , user_id )
 
 
-def delete_pending_login_tokens(tx: Transaction, user_id: int) -> int:
+def delete_pending_login_tokens( tx: Transaction , user_id: int ) -> int:
     """Remove every link an account could still sign in with, inside the
     caller's transaction -- unused ones, and reusable ones with uses left.
     Used-up and expired ones are left for the purge, so a second click on a
     spent link still fails as "already used"."""
     return tx.delete_where(
-        BUCKET_LOGIN_TOKENS,
-        lambda _key, record: record["user_id"] == user_id and LoginToken.from_record(record).usable(),
+        BUCKET_LOGIN_TOKENS ,
+        lambda _key , record: record[ "user_id" ] == user_id and LoginToken.from_record( record ).usable() ,
     )
 
 
-def void_unused_links_minted_by_key(tx: Transaction, key_id: str) -> int:
+def void_unused_links_minted_by_key( tx: Transaction , key_id: str ) -> int:
     """Delete every login link the key made that could still sign someone in,
     and nothing else: what turning off a key's sign-in links does."""
     if not key_id:
         return 0
     return tx.delete_where(
-        BUCKET_LOGIN_TOKENS,
-        lambda _key, record: record.get("minted_by_key") == key_id and LoginToken.from_record(record).usable(),
+        BUCKET_LOGIN_TOKENS ,
+        lambda _key , record: record.get( "minted_by_key" ) == key_id and LoginToken.from_record( record ).usable() ,
     )
 
 
-def void_links_minted_by_key(tx: Transaction, key_id: str) -> int:
+def void_links_minted_by_key( tx: Transaction , key_id: str ) -> int:
     """What keeps revoking a key meaningful now that a key may hand out login
     links and invite links: inside the caller's transaction (the one revoking
     or deleting the key), every login link the key made that could still sign
@@ -406,41 +406,41 @@ def void_links_minted_by_key(tx: Transaction, key_id: str) -> int:
     if not key_id:
         return 0
     voided = tx.delete_where(
-        BUCKET_LOGIN_TOKENS,
-        lambda _key, record: record.get("minted_by_key") == key_id and LoginToken.from_record(record).usable(),
+        BUCKET_LOGIN_TOKENS ,
+        lambda _key , record: record.get( "minted_by_key" ) == key_id and LoginToken.from_record( record ).usable() ,
     )
-    voided += tx.delete_where(BUCKET_SESSIONS, lambda _key, record: record.get("minted_by_key") == key_id)
-    voided += tx.delete_where(BUCKET_SIGN_IN_CHALLENGES, lambda _key, record: record.get("minted_by_key") == key_id)
+    voided += tx.delete_where( BUCKET_SESSIONS , lambda _key , record: record.get( "minted_by_key" ) == key_id )
+    voided += tx.delete_where( BUCKET_SIGN_IN_CHALLENGES , lambda _key , record: record.get( "minted_by_key" ) == key_id )
     from app.models import invite_links
 
-    voided += invite_links.revoke_invite_links_minted_by_key(tx, key_id)
+    voided += invite_links.revoke_invite_links_minted_by_key( tx , key_id )
     return voided
 
 
-def delete_login_tokens_for_user(tx: Transaction, user_id: int) -> int:
+def delete_login_tokens_for_user( tx: Transaction , user_id: int ) -> int:
     """Remove every link an account holds, used ones included, inside the
     caller's transaction. Only delete_user wants this: once the account is
     gone, "already used" has nothing left to refer to."""
-    return tx.delete_where(BUCKET_LOGIN_TOKENS, lambda _key, record: record["user_id"] == user_id)
+    return tx.delete_where( BUCKET_LOGIN_TOKENS , lambda _key , record: record[ "user_id" ] == user_id )
 
 
-def purge_expired_login_tokens(store: Store) -> int:
+def purge_expired_login_tokens( store: Store ) -> int:
     """Drop spent and stale rows. Used tokens are kept until they expire
     rather than deleted on redemption, so a second click on a link fails as
     "already used" instead of looking like it never existed. A used-up link
     that never expires is kept for LOGIN_LINK_RETENTION after its last use."""
     now = utc_now()
 
-    def dead(_key: object, record: Record) -> bool:
-        token = LoginToken.from_record(record)
-        if token.expired(now):
+    def dead( _key: object , record: Record ) -> bool:
+        token = LoginToken.from_record( record )
+        if token.expired( now ):
             return True
         return (
             token.expires_at is None and token.used_up()
             and token.used_at is not None and now - token.used_at > LOGIN_LINK_RETENTION
         )
 
-    return store.delete_where(BUCKET_LOGIN_TOKENS, dead)
+    return store.delete_where( BUCKET_LOGIN_TOKENS , dead )
 
 
 # Compared against when there is no hash to compare with. It never matches
@@ -449,12 +449,12 @@ _dummy_hash = ""
 _dummy_lock = threading.Lock()
 
 
-def dummy_compare(value: str = "-") -> None:
+def dummy_compare( value: str = "-" ) -> None:
     """Spend one bcrypt comparison on nothing, so a sign-in refused before any
     hash was found -- an unknown instance, an unknown link, an unknown name --
     costs what one refused by a wrong secret costs (spec INST-15)."""
     global _dummy_hash
     with _dummy_lock:
         if _dummy_hash == "":
-            _dummy_hash = encryption.bcrypt_hash(encryption.url_token(24))
-    encryption.bcrypt_compare(_dummy_hash, value)
+            _dummy_hash = encryption.bcrypt_hash( encryption.url_token( 24 ) )
+    encryption.bcrypt_compare( _dummy_hash , value )

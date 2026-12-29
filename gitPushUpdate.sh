@@ -28,5 +28,13 @@ else
 	git tag v1.0.$NextCommitNumber
 fi
 git remote add origin git@github-8529398670:8529398670/WSWO-History.git
+
+# Build the image here and send it to the deployment computer before the push,
+# so its autodeploy finds it ready. A build that fails stops the push.
+if ! docker/ship.sh; then
+	echo "Not pushed. Fix the build and run this again."
+	exit 1
+fi
+
 git push origin --tags --force
 git push origin master

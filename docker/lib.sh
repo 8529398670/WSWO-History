@@ -1,7 +1,8 @@
 # Shared by the docker/*.sh scripts. Sourced, not run, from the
 # project root -- which is also the build context.
 #
-# build_image builds the image and then reads config.yaml *through it*: the
+# build_image gets the image -- the one docker/ship.sh sent for this commit, or
+# else a build of its own -- and then reads config.yaml *through it*: the
 # app inside is the YAML parser, so these scripts get exactly the defaults and
 # validation the server uses, and the host needs nothing but Docker -- not
 # even Python. That ordering is also why the image name -- which lives in
@@ -26,6 +27,10 @@ APP_IN_CONTAINER=( python -m app )
 # writable, so the owner's Settings screen can save it; secret.key read-only.
 CONTAINER_CONFIG="/app/config/config.yaml"
 CONTAINER_SECRET="/app/config/secret.key"
+
+# Images built on another machine and sent here by docker/ship.sh, tagged with
+# the full id of the commit they were built from.
+SHIPPED_IMAGE="wswo-history-shipped"
 
 # config_dir_run runs the app with the project's config/ folder mounted at
 # /work, as the invoking user: for the commands that create or rewrite files
@@ -57,11 +62,8 @@ config_run() {
     "$IMAGE_ID" config "$@"
 }
 
-# build_image [extra-tag]
-build_image() {
-  local extra_tag="${1:-}"
-  local commit build_date id_file assignments
-
+# require_docker stops unless there is a docker daemon to talk to.
+require_docker() {
   if ! command -v docker >/dev/null 2>&1; then
     echo "ERROR: docker is not on PATH. Install Docker (or colima) and re-run." >&2
     exit 1
@@ -71,15 +73,13 @@ build_image() {
     echo "       Start Docker Desktop, or \`colima start\`, and re-run." >&2
     exit 1
   fi
+}
 
-  local mounted
-  for mounted in "$CONFIG_FILE" "$SECRET_FILE"; do
-    if [ -d "$mounted" ]; then
-      echo "ERROR: ${mounted} is a directory. Docker creates one when asked to" >&2
-      echo "       mount a file that does not exist. Remove it and re-run." >&2
-      exit 1
-    fi
-  done
+# compile_image <context> runs docker build on that directory, and sets
+# IMAGE_ID and VERSION.
+compile_image() {
+  local context="$1"
+  local commit build_date id_file skill skill_commit
 
   # Version metadata, stamped into the image so that
   # `docker exec <name> python -m app version` identifies the build.
@@ -95,21 +95,17 @@ build_image() {
 
   id_file="$( mktemp )"
   echo "Building the image from ${DOCKERFILE}, version ${VERSION} (commit ${commit})"
-  if [ -f "$CONFIG_FILE" ]; then
-    echo "  config  ${CONFIG_FILE}"
-  else
-    echo "  config  none yet at ${CONFIG_FILE} -- the image is named from the defaults"
-  fi
   echo ""
   if ! docker build \
-         --file "$DOCKERFILE" \
+         --file "${context}/${DOCKERFILE}" \
          --iidfile "$id_file" \
          --build-arg "VERSION=${VERSION}" \
          --build-arg "COMMIT=${commit}" \
          --build-arg "BUILD_DATE=${build_date}" \
          --build-arg "SKILL=${skill}" \
          --build-arg "SKILL_COMMIT=${skill_commit}" \
-         .; then
+         --label "org.opencontainers.image.version=${VERSION}" \
+         "$context"; then
     rm -f "$id_file"
     echo "" >&2
     echo "ERROR: docker build failed (above). Nothing was started or replaced." >&2
@@ -117,6 +113,52 @@ build_image() {
   fi
   IMAGE_ID="$( cat "$id_file" )"
   rm -f "$id_file"
+}
+
+# use_shipped_image sets IMAGE_ID and VERSION from the image docker/ship.sh
+# sent for the commit checked out here, and fails if there is none. A checkout
+# with edited files never uses one: the image was built from the commit alone.
+# Untracked files are ignored, because autodeploy links data/ into its worktree.
+use_shipped_image() {
+  local commit
+  commit="$( git rev-parse --verify --quiet HEAD 2>/dev/null )" || return 1
+  [ -z "$( git status --porcelain --untracked-files=no 2>/dev/null )" ] || return 1
+  IMAGE_ID="$( docker image inspect -f '{{.Id}}' "${SHIPPED_IMAGE}:${commit}" 2>/dev/null )" || return 1
+  VERSION="$( docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$IMAGE_ID" )" || return 1
+}
+
+# prune_shipped_images removes the shipped images older than the one in use.
+# A newer one is for a push that is about to be deployed, so it stays.
+prune_shipped_images() {
+  local commit old
+  commit="$( git rev-parse --verify --quiet HEAD 2>/dev/null )" || return 0
+  docker image inspect "${SHIPPED_IMAGE}:${commit}" >/dev/null 2>&1 || return 0
+  old="$( docker image ls --filter "before=${SHIPPED_IMAGE}:${commit}" \
+           --format '{{.Repository}}:{{.Tag}}' "$SHIPPED_IMAGE" )" || return 0
+  [ -z "$old" ] || printf '%s\n' "$old" | xargs docker image rm >/dev/null 2>&1 || true
+}
+
+# build_image [extra-tag]
+build_image() {
+  local extra_tag="${1:-}"
+  local assignments
+
+  require_docker
+
+  local mounted
+  for mounted in "$CONFIG_FILE" "$SECRET_FILE"; do
+    if [ -d "$mounted" ]; then
+      echo "ERROR: ${mounted} is a directory. Docker creates one when asked to" >&2
+      echo "       mount a file that does not exist. Remove it and re-run." >&2
+      exit 1
+    fi
+  done
+
+  if use_shipped_image; then
+    echo "Using the image shipped for commit $( git rev-parse --short HEAD ), version ${VERSION}. Nothing is built here."
+  else
+    compile_image .
+  fi
 
   # With no config.yaml yet this reads the defaults, which is all a CI build
   # needs to name the image. docker/run.sh creates the real file before it
@@ -137,7 +179,7 @@ build_image() {
     docker tag "$IMAGE_ID" "${docker_image}:${extra_tag}"
     echo "Also tagged ${docker_image}:${extra_tag}"
   fi
-  echo "Built ${docker_image}:latest (${VERSION}, image ${IMAGE_ID#sha256:})"
+  echo "Tagged ${docker_image}:latest (${VERSION}, image ${IMAGE_ID#sha256:})"
 }
 
 # confirm_docker_changes stops when the docker: section differs from the one

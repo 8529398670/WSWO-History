@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Build (via docker/lib.sh) and run the container.
+# Build (via docker/lib.sh) and run the container. If docker/ship.sh sent an
+# image for this commit, that one is used and nothing is built.
 #
 # There is deliberately no docker-compose here. This app is one container, so
 # compose would add a second configuration format that hides the same flags
@@ -286,6 +287,7 @@ docker run -d \
 # Running is not the same as working: wait for the image's own healthcheck
 # (wait_healthy in docker/lib.sh), and show why if it never passes.
 wait_healthy
+prune_shipped_images
 
 mkdir -p .run
 printf '%s\n' "$DOCKER_SETTINGS" > "$DOCKER_LAST"
